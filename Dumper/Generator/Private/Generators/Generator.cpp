@@ -9,6 +9,7 @@
 #include "Utils.h"
 
 #include "Platform.h"
+#include "Unreal/FortCrypto.h"
 #include "Json/json.hpp"
 
 #include <fstream>
@@ -42,9 +43,21 @@ void Generator::InitEngineCore()
 	/* Multiversus [Unsupported, weird GObjects-struct] */
 	//InitObjectArrayDecryption([](void* ObjPtr) -> uint8* { return reinterpret_cast<uint8*>(uint64(ObjPtr) ^ 0x1B5DEAFD6B4068C); });
 
-	ObjectArray::Init();
+	if (FortCrypto::Detect())
+	{
+		ObjectArray::InitFortCrypto();
+		FName::Init(FortCrypto::AppendString, FName::EOffsetOverrideType::AppendString);
+	}
+	else
+	{
+		ObjectArray::Init();
 
-	CALL_PLATFORM_SPECIFIC_FUNCTION(FName::Init);
+		CALL_PLATFORM_SPECIFIC_FUNCTION(FName::Init);
+	}
+
+	/* Every offset-finder below resolves names. Without name resolution they return -1 and the first use of such an offset faults the game. */
+	if (Off::InSDK::Name::bFailedToResolveNames)
+		return;
 
 	Off::Init();
 	PropertySizes::Init();

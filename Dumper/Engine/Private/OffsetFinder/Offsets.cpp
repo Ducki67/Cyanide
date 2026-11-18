@@ -3,6 +3,7 @@
 #include "Utils.h"
 
 #include "OffsetFinder/Offsets.h"
+#include "Unreal/FortCrypto.h"
 #include "OffsetFinder/OffsetFinder.h"
 
 #include "Unreal/ObjectArray.h"
@@ -318,94 +319,151 @@ void Off::Init()
 		}
 	};
 
-	Off::UObject::Flags = OffsetFinder::FindUObjectFlagsOffset();
-	OverwriteIfInvalidOffset(Off::UObject::Flags, sizeof(void*)); // Default to right after VTable
-	std::cerr << std::format("Off::UObject::Flags: 0x{:X}\n", Off::UObject::Flags);
-
-	Off::UObject::Index = OffsetFinder::FindUObjectIndexOffset();
-	OverwriteIfInvalidOffset(Off::UObject::Index, (Off::UObject::Flags + sizeof(int32))); // Default to right after Flags
-	std::cerr << std::format("Off::UObject::Index: 0x{:X}\n", Off::UObject::Index);
-
-	Off::UObject::Class = OffsetFinder::FindUObjectClassOffset();
-	OverwriteIfInvalidOffset(Off::UObject::Class, (Off::UObject::Index + sizeof(int32))); // Default to right after Index
-	std::cerr << std::format("Off::UObject::Class: 0x{:X}\n", Off::UObject::Class);
-
-	Off::UObject::Outer = OffsetFinder::FindUObjectOuterOffset();
-	std::cerr << std::format("Off::UObject::Outer: 0x{:X}\n", Off::UObject::Outer);
-
-	Off::UObject::Name = OffsetFinder::FindUObjectNameOffset();
-	OverwriteIfInvalidOffset(Off::UObject::Name, (Off::UObject::Class + sizeof(void*))); // Default to right after Class
-	std::cerr << std::format("Off::UObject::Name: 0x{:X}\n\n", Off::UObject::Name);
-
-	OverwriteIfInvalidOffset(Off::UObject::Outer, (Off::UObject::Name + sizeof(int32) + sizeof(int32)));  // Default to right after Name
-
-	OffsetFinder::InitFNameSettings();
-
-	::NameArray::PostInit();
-
-	// Castflags needs to stay here since the FindChildOffset() uses CastFlags
-	Off::UClass::CastFlags = OffsetFinder::FindCastFlagsOffset();
-	std::cerr << std::format("Off::UClass::CastFlags: 0x{:X}\n", Off::UClass::CastFlags);
-
-	Off::UStruct::Children = OffsetFinder::FindChildOffset();
-	std::cerr << std::format("Off::UStruct::Children: 0x{:X}\n", Off::UStruct::Children);
-
-	Off::UField::Next = OffsetFinder::FindUFieldNextOffset();
-	std::cerr << std::format("Off::UField::Next: 0x{:X}\n", Off::UField::Next);
-
-	Off::UStruct::SuperStruct = OffsetFinder::FindSuperOffset();
-	std::cerr << std::format("Off::UStruct::SuperStruct: 0x{:X}\n", Off::UStruct::SuperStruct);
-
-	Off::UStruct::Size = OffsetFinder::FindStructSizeOffset();
-	std::cerr << std::format("Off::UStruct::Size: 0x{:X}\n", Off::UStruct::Size);
-
-	Off::UStruct::MinAlignment = OffsetFinder::FindMinAlignmentOffset();
-	std::cerr << std::format("Off::UStruct::MinAlignment: 0x{:X}\n", Off::UStruct::MinAlignment);
-
-	Off::UClass::CastFlags = OffsetFinder::FindCastFlagsOffset();
-	std::cerr << std::format("Off::UClass::CastFlags: 0x{:X}\n", Off::UClass::CastFlags);
-
-	// Castflags become available for use
-
-	if (Settings::Internal::bUseFProperty)
+	if (FortCrypto::bEnabled)
 	{
-		std::cerr << std::format("\nGame uses FProperty system\n\n");
+		Off::UObject::Vft = 0x0;
+		Off::UObject::Flags = 0x8;
+		Off::UObject::Name = 0xC;
+		Off::UObject::Outer = 0x10;
+		Off::UObject::Index = 0x18;
+		Off::UObject::Class = 0x20;
+		Settings::Internal::bIsObjectNameBeforeClass = true;
 
-		Off::UStruct::ChildProperties = OffsetFinder::FindChildPropertiesOffset();
-		std::cerr << std::format("Off::UStruct::ChildProperties: 0x{:X}\n", Off::UStruct::ChildProperties);
+		std::cerr << std::format("FortCrypto 34.40: UObject Flags 0x{:X} Name 0x{:X} Outer 0x{:X} Index 0x{:X} Class 0x{:X}\n", Off::UObject::Flags, Off::UObject::Name, Off::UObject::Outer, Off::UObject::Index, Off::UObject::Class);
 
-		OffsetFinder::FixupHardcodedOffsets(); // must be called after FindChildPropertiesOffset 
+		Settings::Internal::bUseCasePreservingName = false;
+		Settings::Internal::bUseOutlineNumberName = true;
+		Off::FName::CompIdx = 0x0;
+		Off::FName::Number = -0x1;
+		Off::InSDK::Name::FNameSize = 0x4;
 
-		Off::FField::Next = OffsetFinder::FindFFieldNextOffset();
-		std::cerr << std::format("Off::FField::Next: 0x{:X}\n", Off::FField::Next);
+		::NameArray::PostInit();
 
-		Off::FField::Class = OffsetFinder::FindFFieldClassOffset();
-		std::cerr << std::format("Off::FField::Class: 0x{:X}\n", Off::FField::Class);
+		Off::UClass::CastFlags = 0x118;
+		Settings::Internal::bUseFProperty = true;
 
-		// Comment out this line if you're crashing here and see if the NewFindFFieldNameOffset might work!
-		Off::FField::Name = OffsetFinder::FindFFieldNameOffset();
-		//Off::FField::Name = OffsetFinder::NewFindFFieldNameOffset();
+		Off::UStruct::Children = OffsetFinder::FindChildOffset();
+		Settings::Internal::bUseFProperty = true;
+		std::cerr << std::format("Off::UStruct::Children: 0x{:X}\n", Off::UStruct::Children);
+		OverwriteIfInvalidOffset(Off::UStruct::Children, 0x50);
 
-		if (Off::FField::Name == OffsetFinder::OffsetNotFound)
-			Off::FField::Name = OffsetFinder::NewFindFFieldNameOffset();
+		Off::UField::Next = 0x28;
 
-		std::cerr << std::format("Off::FField::Name: 0x{:X}\n", Off::FField::Name);
+		Off::UStruct::SuperStruct = OffsetFinder::FindSuperOffset();
+		std::cerr << std::format("Off::UStruct::SuperStruct: 0x{:X}\n", Off::UStruct::SuperStruct);
+		OverwriteIfInvalidOffset(Off::UStruct::SuperStruct, 0x40);
 
-		/*
-		* FNameSize might be wrong at this point of execution.
-		* FField::Flags is not critical so a fix is only applied later in OffsetFinder::PostInitFNameSettings().
-		*/
-		Off::FField::Flags = Off::FField::Name + Off::InSDK::Name::FNameSize;
-		std::cerr << std::format("Off::FField::Flags: 0x{:X}\n", Off::FField::Flags);
+		Off::UStruct::ChildProperties = 0x48;
+		Off::UStruct::MinAlignment = 0x58;
+		Off::UStruct::Size = 0x5C;
 
-		Off::FField::EditorOnlyMetadata = OffsetFinder::FindFFieldEditorOnlyMetaDataOffset();
-		if (Off::FField::EditorOnlyMetadata != OffsetFinder::OffsetNotFound)
-			std::cerr << std::format("Off::FField::EditorOnlyMetadata: 0x{:X}\n", Off::FField::EditorOnlyMetadata);
+		Settings::Internal::bUseMaskForFieldOwner = true;
+		Off::FField::Vft = 0x00;
+		Off::FField::Class = 0x08;
+		Off::FField::Next = 0x10;
+		Off::FField::Owner = 0x18;
+		Off::FField::Flags = 0x20;
+		Off::FField::Name = 0x24;
 
-		Off::FFieldClass::CastFlags = OffsetFinder::FindFieldClassCastFlagsOffset();
-		OffsetFinder::FixupFieldClassOffsets();
+		Off::FFieldClass::Id = 0x08;
+		Off::FFieldClass::SuperClass = 0x10;
+		Off::FFieldClass::ClassFlags = 0x18;
+		Off::FFieldClass::CastFlags = 0x30;
+		Off::FFieldClass::Name = 0x38;
 
-		std::cerr << std::format("Off::FFieldClass::CastFlags: 0x{:X}\n\n", Off::FFieldClass::CastFlags);
+		std::cerr << std::format("FortCrypto 34.40: CastFlags 0x{:X} UField::Next 0x{:X} ChildProperties 0x{:X} Size 0x{:X}\n\n", Off::UClass::CastFlags, Off::UField::Next, Off::UStruct::ChildProperties, Off::UStruct::Size);
+	}
+	else
+	{
+		Off::UObject::Flags = OffsetFinder::FindUObjectFlagsOffset();
+		OverwriteIfInvalidOffset(Off::UObject::Flags, sizeof(void*)); // Default to right after VTable
+		std::cerr << std::format("Off::UObject::Flags: 0x{:X}\n", Off::UObject::Flags);
+
+		Off::UObject::Index = OffsetFinder::FindUObjectIndexOffset();
+		OverwriteIfInvalidOffset(Off::UObject::Index, (Off::UObject::Flags + sizeof(int32))); // Default to right after Flags
+		std::cerr << std::format("Off::UObject::Index: 0x{:X}\n", Off::UObject::Index);
+
+		Off::UObject::Class = OffsetFinder::FindUObjectClassOffset();
+		OverwriteIfInvalidOffset(Off::UObject::Class, (Off::UObject::Index + sizeof(int32))); // Default to right after Index
+		std::cerr << std::format("Off::UObject::Class: 0x{:X}\n", Off::UObject::Class);
+
+		Off::UObject::Outer = OffsetFinder::FindUObjectOuterOffset();
+		std::cerr << std::format("Off::UObject::Outer: 0x{:X}\n", Off::UObject::Outer);
+
+		Off::UObject::Name = OffsetFinder::FindUObjectNameOffset();
+		OverwriteIfInvalidOffset(Off::UObject::Name, (Off::UObject::Class + sizeof(void*))); // Default to right after Class
+		std::cerr << std::format("Off::UObject::Name: 0x{:X}\n\n", Off::UObject::Name);
+
+		OverwriteIfInvalidOffset(Off::UObject::Outer, (Off::UObject::Name + sizeof(int32) + sizeof(int32)));  // Default to right after Name
+
+		OffsetFinder::InitFNameSettings();
+
+		::NameArray::PostInit();
+
+		// Castflags needs to stay here since the FindChildOffset() uses CastFlags
+		Off::UClass::CastFlags = OffsetFinder::FindCastFlagsOffset();
+		std::cerr << std::format("Off::UClass::CastFlags: 0x{:X}\n", Off::UClass::CastFlags);
+
+		Off::UStruct::Children = OffsetFinder::FindChildOffset();
+		std::cerr << std::format("Off::UStruct::Children: 0x{:X}\n", Off::UStruct::Children);
+
+		Off::UField::Next = OffsetFinder::FindUFieldNextOffset();
+		std::cerr << std::format("Off::UField::Next: 0x{:X}\n", Off::UField::Next);
+
+		Off::UStruct::SuperStruct = OffsetFinder::FindSuperOffset();
+		std::cerr << std::format("Off::UStruct::SuperStruct: 0x{:X}\n", Off::UStruct::SuperStruct);
+
+		Off::UStruct::Size = OffsetFinder::FindStructSizeOffset();
+		std::cerr << std::format("Off::UStruct::Size: 0x{:X}\n", Off::UStruct::Size);
+
+		Off::UStruct::MinAlignment = OffsetFinder::FindMinAlignmentOffset();
+		std::cerr << std::format("Off::UStruct::MinAlignment: 0x{:X}\n", Off::UStruct::MinAlignment);
+
+		Off::UClass::CastFlags = OffsetFinder::FindCastFlagsOffset();
+		std::cerr << std::format("Off::UClass::CastFlags: 0x{:X}\n", Off::UClass::CastFlags);
+
+		// Castflags become available for use
+
+		if (Settings::Internal::bUseFProperty)
+		{
+			std::cerr << std::format("\nGame uses FProperty system\n\n");
+
+			Off::UStruct::ChildProperties = OffsetFinder::FindChildPropertiesOffset();
+			std::cerr << std::format("Off::UStruct::ChildProperties: 0x{:X}\n", Off::UStruct::ChildProperties);
+
+			OffsetFinder::FixupHardcodedOffsets(); // must be called after FindChildPropertiesOffset 
+
+			Off::FField::Next = OffsetFinder::FindFFieldNextOffset();
+			std::cerr << std::format("Off::FField::Next: 0x{:X}\n", Off::FField::Next);
+
+			Off::FField::Class = OffsetFinder::FindFFieldClassOffset();
+			std::cerr << std::format("Off::FField::Class: 0x{:X}\n", Off::FField::Class);
+
+			// Comment out this line if you're crashing here and see if the NewFindFFieldNameOffset might work!
+			Off::FField::Name = OffsetFinder::FindFFieldNameOffset();
+			//Off::FField::Name = OffsetFinder::NewFindFFieldNameOffset();
+
+			if (Off::FField::Name == OffsetFinder::OffsetNotFound)
+				Off::FField::Name = OffsetFinder::NewFindFFieldNameOffset();
+
+			std::cerr << std::format("Off::FField::Name: 0x{:X}\n", Off::FField::Name);
+
+			/*
+			* FNameSize might be wrong at this point of execution.
+			* FField::Flags is not critical so a fix is only applied later in OffsetFinder::PostInitFNameSettings().
+			*/
+			Off::FField::Flags = Off::FField::Name + Off::InSDK::Name::FNameSize;
+			std::cerr << std::format("Off::FField::Flags: 0x{:X}\n", Off::FField::Flags);
+
+			Off::FField::EditorOnlyMetadata = OffsetFinder::FindFFieldEditorOnlyMetaDataOffset();
+			if (Off::FField::EditorOnlyMetadata != OffsetFinder::OffsetNotFound)
+				std::cerr << std::format("Off::FField::EditorOnlyMetadata: 0x{:X}\n", Off::FField::EditorOnlyMetadata);
+
+			Off::FFieldClass::CastFlags = OffsetFinder::FindFieldClassCastFlagsOffset();
+			OffsetFinder::FixupFieldClassOffsets();
+
+			std::cerr << std::format("Off::FFieldClass::CastFlags: 0x{:X}\n\n", Off::FFieldClass::CastFlags);
+		}
 	}
 
 	Off::UStruct::StructBaseChain = OffsetFinder::FindStructBaseChainOffset();
@@ -432,36 +490,52 @@ void Off::Init()
 	Off::UFunction::ExecFunction = OffsetFinder::FindFunctionNativeFuncOffset();
 	std::cerr << std::format("Off::UFunction::ExecFunction: 0x{:X}\n", Off::UFunction::ExecFunction) << std::endl;
 
-	Off::Property::ElementSize = OffsetFinder::FindElementSizeOffset();
-	std::cerr << std::format("Off::Property::ElementSize: 0x{:X}\n", Off::Property::ElementSize);
-
-	Off::Property::ArrayDim = OffsetFinder::FindArrayDimOffset();
-	std::cerr << std::format("Off::Property::ArrayDim: 0x{:X}\n", Off::Property::ArrayDim);
-
-	Off::Property::Offset_Internal = OffsetFinder::FindOffsetInternalOffset();
-	std::cerr << std::format("Off::Property::Offset_Internal: 0x{:X}\n", Off::Property::Offset_Internal);
-
-	Off::Property::PropertyFlags = OffsetFinder::FindPropertyFlagsOffset();
-	std::cerr << std::format("Off::Property::PropertyFlags: 0x{:X}\n", Off::Property::PropertyFlags);
-
-	Off::BoolProperty::Base = OffsetFinder::FindBoolPropertyBaseOffset();
-	std::cerr << std::format("UBoolProperty::Base: 0x{:X}\n", Off::BoolProperty::Base) << std::endl;
-
-	Off::EnumProperty::Base = OffsetFinder::FindEnumPropertyBaseOffset();
-	std::cerr << std::format("Off::EnumProperty::Base: 0x{:X}\n", Off::EnumProperty::Base) << std::endl;
-
-
-	if (Off::EnumProperty::Base == OffsetFinder::OffsetNotFound)
+	if (FortCrypto::bEnabled)
 	{
-		Off::InSDK::Properties::PropertySize = Off::BoolProperty::Base;
-		Off::EnumProperty::Base = Off::BoolProperty::Base;
+		Settings::Internal::bUseUint8ArrayDim = false;
+		Off::Property::ArrayDim = 0x28;
+		Off::Property::ElementSize = 0x2C;
+		Off::Property::Offset_Internal = 0x3C;
+		Off::Property::PropertyFlags = 0x40;
+		Off::BoolProperty::Base = 0x68;
+		Off::EnumProperty::Base = 0x68;
+		Off::InSDK::Properties::PropertySize = 0x68;
+
+		std::cerr << std::format("FortCrypto 34.40: Property ArrayDim 0x{:X} ElementSize 0x{:X} Offset 0x{:X} Flags 0x{:X} Size 0x{:X}\n\n", Off::Property::ArrayDim, Off::Property::ElementSize, Off::Property::Offset_Internal, Off::Property::PropertyFlags, Off::InSDK::Properties::PropertySize);
 	}
 	else
 	{
-		Off::InSDK::Properties::PropertySize = Off::EnumProperty::Base;
-	}
+		Off::Property::ElementSize = OffsetFinder::FindElementSizeOffset();
+		std::cerr << std::format("Off::Property::ElementSize: 0x{:X}\n", Off::Property::ElementSize);
 
-	std::cerr << std::format("UPropertySize: 0x{:X}\n", Off::InSDK::Properties::PropertySize) << std::endl;
+		Off::Property::ArrayDim = OffsetFinder::FindArrayDimOffset();
+		std::cerr << std::format("Off::Property::ArrayDim: 0x{:X}\n", Off::Property::ArrayDim);
+
+		Off::Property::Offset_Internal = OffsetFinder::FindOffsetInternalOffset();
+		std::cerr << std::format("Off::Property::Offset_Internal: 0x{:X}\n", Off::Property::Offset_Internal);
+
+		Off::Property::PropertyFlags = OffsetFinder::FindPropertyFlagsOffset();
+		std::cerr << std::format("Off::Property::PropertyFlags: 0x{:X}\n", Off::Property::PropertyFlags);
+
+		Off::BoolProperty::Base = OffsetFinder::FindBoolPropertyBaseOffset();
+		std::cerr << std::format("UBoolProperty::Base: 0x{:X}\n", Off::BoolProperty::Base) << std::endl;
+
+		Off::EnumProperty::Base = OffsetFinder::FindEnumPropertyBaseOffset();
+		std::cerr << std::format("Off::EnumProperty::Base: 0x{:X}\n", Off::EnumProperty::Base) << std::endl;
+
+
+		if (Off::EnumProperty::Base == OffsetFinder::OffsetNotFound)
+		{
+			Off::InSDK::Properties::PropertySize = Off::BoolProperty::Base;
+			Off::EnumProperty::Base = Off::BoolProperty::Base;
+		}
+		else
+		{
+			Off::InSDK::Properties::PropertySize = Off::EnumProperty::Base;
+		}
+
+		std::cerr << std::format("UPropertySize: 0x{:X}\n", Off::InSDK::Properties::PropertySize) << std::endl;
+	}
 
 	Off::ObjectProperty::PropertyClass = OffsetFinder::FindObjectPropertyClassOffset();
 	std::cerr << std::format("Off::ObjectProperty::PropertyClass: 0x{:X}", Off::ObjectProperty::PropertyClass) << std::endl;
@@ -617,4 +691,4 @@ void PropertySizes::InitTMulticastInlineDelegateSize()
 		return OnPropertyNotFound();
 
 	PropertySizes::MulticastInlineDelegateProperty = OnParticleSpawn.GetSize();
-}
+}

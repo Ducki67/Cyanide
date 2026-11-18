@@ -49,6 +49,16 @@ namespace Settings
 
 		/* Whether to use a timestamp suffix for backup folders instead of "_OLD", allowing unlimited backups */
 		inline bool bCreateUniqueBackups = false;
+
+		/* Whether to write GObjects-Dump.txt alongside the SDK. Purely informational. */
+		inline bool bDumpObjects = true;
+
+		/*
+		* Whether to write GObjects-Dump-WithProperties.txt. This walks the property chain of every single UObject
+		* in GObjects, including objects the engine is tearing down, and a single stale FField pointer faults the
+		* whole game. It is not needed for the SDK, the mappings or the IDA mappings, so it is off by default.
+		*/
+		inline bool bDumpObjectsWithProperties = false;
 	}
 
 	namespace CppGenerator

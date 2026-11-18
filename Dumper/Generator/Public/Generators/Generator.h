@@ -69,9 +69,11 @@ public:
             if (!bDumpedGObjects)
             {
                 bDumpedGObjects = true;
-                ObjectArray::DumpObjects(DumperFolder);
 
-                if (Settings::Internal::bUseFProperty)
+                if (Settings::Generator::bDumpObjects)
+                    ObjectArray::DumpObjects(DumperFolder);
+
+                if (Settings::Internal::bUseFProperty && Settings::Generator::bDumpObjectsWithProperties)
                     ObjectArray::DumpObjectsWithProperties(DumperFolder);
             }
 

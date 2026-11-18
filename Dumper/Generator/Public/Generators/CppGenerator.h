@@ -127,6 +127,10 @@ private:
 
     static void GenerateEnum(const EnumWrapper& Enum, StreamType& StructFile);
 
+    static void GenerateStructGuarded(const StructWrapper& Struct, StreamType& StructFile, StreamType& FunctionFile, StreamType& ParamFile, StreamType& AssertionFile, int32 PackageIndex);
+    static void GenerateEnumGuarded(const EnumWrapper& Enum, StreamType& StructFile);
+    static void WriteSkippedTypes();
+
 private: /* utility functions */
     static std::string GetMemberTypeString(const PropertyWrapper& MemberWrapper, int32 PackageIndex = -1, bool bAllowForConstPtrMembers = false /* const USomeClass* Member; */);
     static std::string GetMemberTypeString(UEProperty Member, int32 PackageIndex = -1, bool bAllowForConstPtrMembers = false);

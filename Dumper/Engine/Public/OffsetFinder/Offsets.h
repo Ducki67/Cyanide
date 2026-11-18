@@ -68,6 +68,9 @@ namespace Off
 			inline int32 AppendNameToString;
 			inline int32 GetNameEntryFromName;
 			inline int32 FNameSize;
+
+			/* Set when neither AppendString, ToString nor GNames could be resolved. Nothing downstream can work, so generation must stop. */
+			inline bool bFailedToResolveNames = false;
 		}
 
 		namespace NameArray

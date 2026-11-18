@@ -13,6 +13,10 @@ private:
 private:
 	static inline int32 FNameEntryLengthShiftCount = 0x0;
 
+	/* Some builds store FNameEntry strings XOR-ed with a key indexed by the position of the character inside the name. */
+	static inline bool bUseNameDecryption = false;
+	static inline uint8 NameDecryptionKey[0x100] = {};
+
 	static inline std::wstring(*GetStr)(uint8* NameEntry) = nullptr;
 
 private:
@@ -22,6 +26,10 @@ public:
 	FNameEntry() = default;
 
 	FNameEntry(void* Ptr);
+
+public:
+	static bool UsesNameDecryption() { return bUseNameDecryption; }
+	static const uint8* GetNameDecryptionKey() { return NameDecryptionKey; }
 
 public:
 	std::wstring GetWString();

@@ -9,6 +9,7 @@
 #include "Generators/DumpspaceGenerator.h"
 
 #include "Generators/Generator.h"
+#include "OffsetFinder/Offsets.h"
 
 enum class EFortToastType : uint8
 {
@@ -37,6 +38,29 @@ DWORD MainThread(HMODULE Module)
 	auto DumpStartTime = std::chrono::high_resolution_clock::now();
 
 	Generator::InitEngineCore();
+
+	if (Off::InSDK::Name::bFailedToResolveNames)
+	{
+		std::cerr << "Aborted before generation. No SDK was written.\n\n";
+		std::cerr << "Press F6 to unload\n\n\n";
+
+		while (true)
+		{
+			if (GetAsyncKeyState(VK_F6) & 1)
+			{
+				fclose(stderr);
+
+				if (Dummy)
+					fclose(Dummy);
+
+				FreeConsole();
+				FreeLibraryAndExitThread(Module, 0);
+			}
+
+			Sleep(100);
+		}
+	}
+
 	Generator::InitInternal();
 
 	FetchGameNameAndVersion();

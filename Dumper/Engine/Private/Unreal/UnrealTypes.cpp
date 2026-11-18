@@ -1,5 +1,8 @@
 
+#include <array>
 #include <format>
+#include <set>
+#include <vector>
 
 #include "Unreal/UnrealTypes.h"
 #include "Unreal/NameArray.h"
@@ -66,6 +69,109 @@ FName::FName(const void* Ptr)
 {
 }
 
+/*
+* A pattern-match alone is not enough to trust a candidate. Within a 0x100-0x200 byte window there are several
+* 'lea ... call' sequences, and picking the wrong one resolves to a function that is not FName::AppendString.
+* That only surfaces as an access-violation on the first real name lookup, deep inside the offset-finder, which
+* makes it look like a GNames problem. Verify a candidate really does turn FName indices into names first.
+*/
+static bool CallAppendStringGuarded(void* const Candidate, const void* const NameData, void* const OutString)
+{
+	__try
+	{
+		reinterpret_cast<void(*)(const void*, void*)>(Candidate)(NameData, OutString);
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		return false;
+	}
+}
+
+static bool IsPlausibleAppendString(void* const Candidate)
+{
+	if (!Candidate || !Platform::IsAddressInProcessRange(Candidate))
+		return false;
+
+	constexpr std::array<int32, 6> ProbeIndices = { 0x1, 0x2, 0x3, 0x5, 0x8, 0xD };
+	constexpr int32 BufferNumChars = 0x1000;
+
+	wchar_t* Buffer = static_cast<wchar_t*>(malloc(sizeof(wchar_t) * BufferNumChars));
+
+	if (!Buffer)
+		return false;
+
+	std::vector<std::wstring> ResolvedNames;
+	bool bFaulted = false;
+	bool bBufferWasReplaced = false;
+
+	for (const int32 ProbeIdx : ProbeIndices)
+	{
+		/* Set both ints so case-preserving builds (ComparisonIndex + DisplayIndex) resolve a different name per probe. */
+		alignas(0x8) uint8 NameData[0x18] = {};
+		*reinterpret_cast<int32*>(NameData + 0x0) = ProbeIdx;
+		*reinterpret_cast<int32*>(NameData + 0x4) = ProbeIdx;
+
+		memset(Buffer, 0x0, sizeof(wchar_t) * BufferNumChars);
+
+		FString Out(Buffer, 0x0, BufferNumChars);
+
+		if (!CallAppendStringGuarded(Candidate, NameData, &Out))
+		{
+			bFaulted = true;
+			break;
+		}
+
+		/* The callee grew the array, so our buffer may already have been handed to the engine's allocator. Do not free it. */
+		if (Out.CStr() != Buffer)
+		{
+			bBufferWasReplaced = true;
+			break;
+		}
+
+		const int32 NumChars = Out.Num();
+
+		if (NumChars <= 0x0 || NumChars > BufferNumChars)
+			continue;
+
+		std::wstring Resolved;
+		bool bIsPlausible = true;
+		bool bHasAlphaNumeric = false;
+
+		for (int32 i = 0x0; i < NumChars; i++)
+		{
+			const wchar_t Char = Buffer[i];
+
+			if (Char == L'\0')
+				break;
+
+			/* Every FName in a shipping build is a printable-ASCII identifier. */
+			if (Char < 0x20 || Char > 0x7E)
+			{
+				bIsPlausible = false;
+				break;
+			}
+
+			if ((Char >= L'0' && Char <= L'9') || (Char >= L'A' && Char <= L'Z') || (Char >= L'a' && Char <= L'z'))
+				bHasAlphaNumeric = true;
+
+			Resolved += Char;
+		}
+
+		if (bIsPlausible && bHasAlphaNumeric && !Resolved.empty())
+			ResolvedNames.push_back(std::move(Resolved));
+	}
+
+	if (!bBufferWasReplaced)
+		free(Buffer);
+
+	if (bFaulted || bBufferWasReplaced || ResolvedNames.size() < 0x3)
+		return false;
+
+	/* A function handing back the same string for every index is not FName::AppendString either. */
+	return std::set<std::wstring>(ResolvedNames.begin(), ResolvedNames.end()).size() >= 0x2;
+}
+
 void FName::Init_Windows(bool bForceGNames)
 {
 #ifdef PLATFORM_WINDOWS
@@ -91,16 +197,39 @@ void FName::Init_Windows(bool bForceGNames)
 	
 	bool bFoundPotentiallyOverlappingSig = false;
 
+	/*
+	* The call to FName::AppendString sits a variable distance behind the "ForwardShadingQuality_" string-reference.
+	* On UE4 it is within 0x50 bytes, but UE5 moved it further out (Fortnite 21.40 has it at +0x6A), so widen the
+	* search progressively instead of using a single fixed range. The narrow range is tried first so that games
+	* which already resolved correctly keep matching the exact same instruction.
+	*/
+	constexpr std::array<int32, 3> AppendStringSearchRanges = { 0x50, 0x100, 0x200 };
+
 	if (StringRef)
 	{
 		const char* MatchingSig = nullptr;
 
-		for (int i = 0; !AppendString && i < PossibleSigs.size(); i++)
+		for (const int32 SearchRange : AppendStringSearchRanges)
 		{
-			AppendString = static_cast<decltype(AppendString)>(Platform::FindPatternInRange(PossibleSigs[i], StringRef, 0x50, true, -1/* auto */));
+			for (int i = 0; !AppendString && i < PossibleSigs.size(); i++)
+			{
+				void* const Candidate = Platform::FindPatternInRange(PossibleSigs[i], StringRef, SearchRange, true, -1/* auto */);
+
+				if (!Candidate)
+					continue;
+
+				if (!IsPlausibleAppendString(Candidate))
+				{
+					std::cerr << std::format("Rejected FName::AppendString candidate at 0x{:X} (range 0x{:X}) - it does not resolve FName indices to names\n", Platform::GetOffset(Candidate), SearchRange);
+					continue;
+				}
+
+				AppendString = static_cast<decltype(AppendString)>(Candidate);
+				MatchingSig = PossibleSigs[i];
+			}
 
 			if (AppendString)
-				MatchingSig = PossibleSigs[i];
+				break;
 		}
 
 		// This signature partially overlaps with the signature for an inlined FName::AppendString call (see comment below)
@@ -146,8 +275,58 @@ void FName::Init_Windows(bool bForceGNames)
 		}
 	}
 
+	/*
+	* UE 5.5 Fortnite (31.30, 31.41): the 'ForwardShadingQuality_' site calls FNameEntry::GetName on an already resolved
+	* entry, so neither the direct nor the inlined signature yields FName::AppendString there. The real function is
+	* recognised by its body instead: it zeroes the output FString, then reads the ComparisonIndex from the FName.
+	*/
+	/*
+	* UE 5.6+ Fortnite (34.40): same function, different codegen - the FString is zeroed with and-instructions and the
+	* REX prefixes are randomized, so it gets its own body signature.
+	*/
+	static constexpr const char* AppendStringBodySigs[] = {
+		"33 ED 48 8B FA 48 89 2A 48 89 6A 08 8B 19 E8",
+		"? 83 22 00 83 62 08 00 ? 8B FA 83 62 0C 00 ? 8D 54 24 ? E8",
+	};
+
+	for (int SigIdx = 0; AppendString == nullptr && !bForceGNames && SigIdx < static_cast<int>(sizeof(AppendStringBodySigs) / sizeof(AppendStringBodySigs[0])); SigIdx++)
+	{
+		if (uint8_t* const BodyMatch = static_cast<uint8_t*>(Platform::FindPattern(AppendStringBodySigs[SigIdx])))
+		{
+			void* Candidate = nullptr;
+
+			for (int32 Back = 0x1; Back < 0x60; Back++)
+			{
+				uint8_t* const Start = BodyMatch - Back;
+
+				if (Start[-0x1] == 0xCC && Start[0x0] == 0x48 && Start[0x1] == 0x89)
+				{
+					Candidate = Start;
+					break;
+				}
+			}
+
+			if (Candidate && IsPlausibleAppendString(Candidate))
+			{
+				AppendString = static_cast<decltype(AppendString)>(Candidate);
+				std::cerr << std::format("Found FName::AppendString by its body at 0x{:X}\n", Platform::GetOffset(Candidate));
+			}
+			else if (Candidate)
+			{
+				std::cerr << std::format("Rejected body-matched FName::AppendString candidate at 0x{:X}\n", Platform::GetOffset(Candidate));
+			}
+		}
+	}
+
 	if (AppendString == nullptr)
-		AppendString = static_cast<decltype(AppendString)>(TryFindApendStringBackupStringRef_Windows());
+	{
+		void* const BackupCandidate = TryFindApendStringBackupStringRef_Windows();
+
+		if (BackupCandidate && IsPlausibleAppendString(BackupCandidate))
+			AppendString = static_cast<decltype(AppendString)>(BackupCandidate);
+		else if (BackupCandidate)
+			std::cerr << std::format("Rejected backup FName::AppendString candidate at 0x{:X} - it does not resolve FName indices to names\n", Platform::GetOffset(BackupCandidate));
+	}
 
 	Off::InSDK::Name::AppendNameToString = AppendString && !bForceGNames ? Platform::GetOffset(AppendString) : 0x0;
 
@@ -187,6 +366,27 @@ void FName::Init_Windows(bool bForceGNames)
 
 	if (ToStr)
 		return;
+
+	/*
+	* Neither FName::AppendString, FName::ToString nor GNames could be resolved. Installing the AppendString
+	* lambda anyway would call a nullptr on the first name lookup and take the whole game down with it, which
+	* makes the real failure impossible to see. Fail loudly here instead.
+	*/
+	if (!AppendString)
+	{
+		std::cerr << "\n\nFATAL: Could not resolve FName::AppendString, FName::ToString or a usable GNames.\n";
+		std::cerr << "Dumping cannot continue. Set a manual override in Generator::InitEngineCore, for example:\n";
+		std::cerr << "    FName::Init(0xCED064, FName::EOffsetOverrideType::AppendString);\n" << std::endl;
+
+		Off::InSDK::Name::bFailedToResolveNames = true;
+
+		ToStr = [](const void* Name) -> std::wstring
+		{
+			return L"UnresolvedName";
+		};
+
+		return;
+	}
 
 	ToStr = [](const void* Name) -> std::wstring
 	{

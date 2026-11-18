@@ -1,5 +1,6 @@
 
 #include <format>
+#include <vector>
 
 #include "Unreal/ObjectArray.h"
 #include "Unreal/NameArray.h"
@@ -8,6 +9,237 @@
 #include "Architecture.h"
 
 uint8* NameArray::GNames = nullptr;
+
+namespace
+{
+	inline bool IsPlausibleNameChar(uint8 Char)
+	{
+		return Char >= 0x20 && Char <= 0x7E;
+	}
+
+	inline bool IsIdentifierChar(uint8 Char)
+	{
+		return (Char >= 'A' && Char <= 'Z') || (Char >= 'a' && Char <= 'z') || (Char >= '0' && Char <= '9') || Char == '_';
+	}
+
+	/* Names that exist in every UE build before any game content is registered. Used as known-plaintext to recover the key. */
+	static constexpr const char* KnownEarlyNames[] =
+	{
+		"None",
+		"IntProperty", "StrProperty", "SetProperty", "MapProperty",
+		"ByteProperty", "BoolProperty", "NameProperty", "TextProperty", "EnumProperty", "Int8Property", "QuatProperty",
+		"FloatProperty", "ArrayProperty", "ClassProperty", "Int64Property", "Int16Property",
+		"ObjectProperty", "DoubleProperty", "StructProperty", "VectorProperty", "UInt16Property", "UInt32Property", "UInt64Property",
+		"RotatorProperty",
+		"DelegateProperty", "DelegateFunction", "ObjectRedirector",
+		"SoftClassProperty", "InterfaceProperty", "FieldPathProperty", "ObjectPtrProperty",
+		"WeakObjectProperty", "LazyObjectProperty", "SoftObjectProperty",
+		"/Script/CoreUObject", "LinearColorProperty",
+		"SparseDelegateFunction", "BlueprintGeneratedClass",
+		"MulticastDelegateProperty",
+		"bIsOverridingSelectedColor",
+		"bEnableOnScreenDebugMessages",
+		"bAutoManageActiveCameraTarget",
+		"MulticastInlineDelegateProperty", "MulticastSparseDelegateProperty",
+		"bEnableOnScreenDebugMessagesDisplay",
+
+		/* Target-specific, but harmless elsewhere: they simply never match. These carry the key past 0x23, which
+		   plain UE names cannot reach - the longest guaranteed engine name is 35 characters. */
+		"FortControllerComponent_CosmeticLoadout",
+		"FortControllerComponent_AthenaStreamingSources",
+		"FortControllerComponent_ClientsideLeaderboardLogic",
+		"FortControllerComponent_AugmentDynamicRollPlayerComponent",
+	};
+
+	/* Walks the entries of a block assuming 'Len = Header >> Shift' and returns the shift for which the walk stays consistent. */
+	int32 DeriveLengthShiftCount(const uint8_t* Block, int32 ScanLimit, int32 StringOffset)
+	{
+		constexpr int32 NoneStrLen = 0x4;
+
+		const uint16 FirstHeader = *reinterpret_cast<const uint16*>(Block);
+
+		for (int32 Shift = 0x1; Shift < 0x10; Shift++)
+		{
+			/* Name index 0 is always "None". */
+			if ((FirstHeader >> Shift) != NoneStrLen)
+				continue;
+
+			int32 Offset = 0x0;
+			int32 NumParsed = 0x0;
+
+			while ((Offset + StringOffset + 0x2) < ScanLimit && NumParsed < 0x40)
+			{
+				const int32 Len = *reinterpret_cast<const uint16*>(Block + Offset) >> Shift;
+
+				if (Len <= 0x0 || Len > 0x80)
+					break;
+
+				Offset = (Offset + StringOffset + Len + 0x1) & ~0x1;
+				NumParsed++;
+			}
+
+			if (NumParsed >= 0x20)
+				return Shift;
+		}
+
+		return -0x1;
+	}
+
+	/*
+	* Recovers a key indexed by the position of a character inside the name, without knowing how it was generated.
+	*
+	* Statistics alone cannot do this: "all uppercase" and "all lowercase" differ by a constant, so both score
+	* identically and the wrong one gets picked. Known plaintext has no such ambiguity, so the key is grown from
+	* "None" outwards, each newly decoded name unlocking the positions past the previous longest one.
+	*/
+	bool DeriveNameDecryptionKey(uint8_t* const* Blocks, int32 NumBlocksToScan, int32 ScanLimit, int32 StringOffset, int32 LengthShift, uint8* OutKey, int32 KeySize, int32& OutKnownLength)
+	{
+		constexpr int32 MaxEntriesToScan = 0x4000;
+
+		const uint8* const FirstChars = Blocks[0] + StringOffset;
+
+		if ((*reinterpret_cast<const uint16*>(Blocks[0]) >> LengthShift) != 0x4)
+			return false;
+
+		/* Name index 0 is "None" in every build. */
+		for (int32 i = 0x0; i < 0x4; i++)
+			OutKey[i] = FirstChars[i] ^ static_cast<uint8>("None"[i]);
+
+		int32 KnownLength = 0x4;
+
+		for (bool bMadeProgress = true; bMadeProgress && KnownLength < KeySize; )
+		{
+			bMadeProgress = false;
+
+			for (int32 BlockIdx = 0x0; BlockIdx < NumBlocksToScan; BlockIdx++)
+			{
+			uint8_t* const Block = Blocks[BlockIdx];
+
+			if (!Block || Platform::IsBadReadPtr(Block))
+				continue;
+
+			int32 Offset = 0x0;
+			int32 NumEntries = 0x0;
+
+			while ((Offset + StringOffset + 0x2) < ScanLimit && NumEntries < MaxEntriesToScan)
+			{
+				const uint16 Header = *reinterpret_cast<const uint16*>(Block + Offset);
+				const int32 Len = Header >> LengthShift;
+
+				if (Len <= 0x0 || Len > 0x80)
+					break;
+
+				const uint8* const Chars = Block + Offset + StringOffset;
+
+				Offset = (Offset + StringOffset + Len + 0x1) & ~0x1;
+				NumEntries++;
+
+				if ((Header & 0x1) || Len <= KnownLength || Len > KeySize)
+					continue;
+
+				const char* Match = nullptr;
+				int32 NumMatches = 0x0;
+
+				for (const char* const Candidate : KnownEarlyNames)
+				{
+					if (static_cast<int32>(strlen(Candidate)) != Len)
+						continue;
+
+					bool bPrefixMatches = true;
+
+					for (int32 i = 0x0; i < KnownLength; i++)
+					{
+						if ((Chars[i] ^ OutKey[i]) != static_cast<uint8>(Candidate[i]))
+						{
+							bPrefixMatches = false;
+							break;
+						}
+					}
+
+					if (bPrefixMatches)
+					{
+						Match = Candidate;
+						NumMatches++;
+					}
+				}
+
+				/* Only extend on an unambiguous match, otherwise a wrong guess poisons every later position. */
+				if (NumMatches != 0x1)
+					continue;
+
+				for (int32 i = KnownLength; i < Len; i++)
+					OutKey[i] = Chars[i] ^ static_cast<uint8>(Match[i]);
+
+				KnownLength = Len;
+				bMadeProgress = true;
+			}
+			}
+		}
+
+		OutKnownLength = KnownLength;
+
+		if (KnownLength < 0xC)
+			return false;
+
+		/*
+		* Past the longest known name the key is extrapolated. If it is periodic the period shows up inside the part
+		* that was recovered from plaintext, so test that first and only fall back to repeating the tail.
+		*/
+		/*
+		* The key opens with a prologue that is not part of the repeat, so testing periodicity from index 0 finds
+		* nothing. Measure how far the period holds backwards from the deepest known byte instead, and take the
+		* smallest period that is confirmed by enough trailing bytes to not be a coincidence.
+		*/
+		/*
+		* Some builds (Fortnite 31.30) derive every key byte from the previous one by adding a constant, so the key only
+		* repeats after 0x100 bytes. Detect that arithmetic progression first and continue it instead of guessing.
+		*/
+		{
+			const uint8 Step = static_cast<uint8>(OutKey[KnownLength - 0x1] - OutKey[KnownLength - 0x2]);
+
+			int32 Run = 0x0;
+
+			for (int32 i = KnownLength - 0x1; i >= 0x1 && static_cast<uint8>(OutKey[i] - OutKey[i - 0x1]) == Step; i--)
+				Run++;
+
+			if (Run >= 0x10)
+			{
+				std::cerr << std::format("NameArray: key is an arithmetic progression with step 0x{:02X}, confirmed over the last 0x{:X} known bytes.", Step, Run) << std::endl;
+
+				for (int32 i = KnownLength; i < KeySize; i++)
+					OutKey[i] = static_cast<uint8>(OutKey[i - 0x1] + Step);
+
+				return true;
+			}
+		}
+
+		for (const int32 Period : { 0x4, 0x8, 0x10, 0x20 })
+		{
+			if (Period >= KnownLength)
+				continue;
+
+			int32 Run = 0x0;
+
+			for (int32 i = KnownLength - 0x1; (i - Period) >= 0x0 && OutKey[i] == OutKey[i - Period]; i--)
+				Run++;
+
+			if (Run < 0x6)
+				continue;
+
+			std::cerr << std::format("NameArray: key repeats with period 0x{:X}, confirmed over the last 0x{:X} known bytes.", Period, Run) << std::endl;
+
+			for (int32 i = KnownLength; i < KeySize; i++)
+				OutKey[i] = OutKey[i - Period];
+
+			return true;
+		}
+
+		for (int32 i = KnownLength; i < KeySize; i++)
+			OutKey[i] = OutKey[KnownLength - 0x1];
+
+		return true;
+	}
+}
 
 FNameEntry::FNameEntry(void* Ptr)
 	: Address((uint8*)Ptr)
@@ -65,7 +297,8 @@ void FNameEntry::Init(const uint8_t* FirstChunkPtr, int64 NameEntryStringOffset)
 		/* Shifiting past the size of the header is not allowed, so limmit the shiftcount here */
 		constexpr int32 MaxAllowedShiftCount = sizeof(BytePropertyHeader) * 0x8;
 
-		while (BytePropertyHeader != BytePropertyStrLen && FNameEntryLengthShiftCount < MaxAllowedShiftCount)
+		/* The probe above needs plaintext. When entries are encrypted the shift count is already known from NameArray::InitializeNamePool. */
+		while (!bUseNameDecryption && BytePropertyHeader != BytePropertyStrLen && FNameEntryLengthShiftCount < MaxAllowedShiftCount)
 		{			
 			FNameEntryLengthShiftCount++;
 			BytePropertyHeader >>= 1;
@@ -99,7 +332,22 @@ void FNameEntry::Init(const uint8_t* FirstChunkPtr, int64 NameEntryStringOffset)
 			if (HeaderWithoutNumber & NameWideMask)
 				return std::wstring(reinterpret_cast<const wchar_t*>(NameEntry + Off::FNameEntry::NamePool::StringOffset), NameLen);
 
-			return UtfN::StringToWString(std::string(reinterpret_cast<const char*>(NameEntry + Off::FNameEntry::NamePool::StringOffset), NameLen));
+			const char* const Chars = reinterpret_cast<const char*>(NameEntry + Off::FNameEntry::NamePool::StringOffset);
+
+			if (!bUseNameDecryption)
+				return UtfN::StringToWString(std::string(Chars, NameLen));
+
+			/*
+			* Widen the bytes directly rather than going through the UTF-8 decoder. FName plain strings are ASCII
+			* (anything else is stored as a wide entry), and handing a wrongly-decoded byte run to that decoder makes
+			* it append without ever advancing, until the process runs out of memory.
+			*/
+			std::wstring Decoded(NameLen, wchar_t(0));
+
+			for (int32 i = 0x0; i < NameLen; i++)
+				Decoded[i] = static_cast<wchar_t>(static_cast<uint8>(Chars[i]) ^ NameDecryptionKey[i & 0xFF]);
+
+			return Decoded;
 		};
 	}
 	else
@@ -250,7 +498,21 @@ bool NameArray::InitializeNamePool(uint8_t* NamePool)
 	}
 
 	if (!bWasMaxChunkIndexFound)
+	{
+		std::cerr << "NameArray::InitializeNamePool: could not identify FNamePool::CurrentBlock.\n";
+		std::cerr << "First 0x40 bytes of the pool:\n";
+
+		for (int i = 0x0; i < 0x40; i++)
+			std::cerr << std::format("{:02X} ", static_cast<uint32>(NamePool[i]));
+
+		std::cerr << "\n" << std::endl;
+
 		return false;
+	}
+
+	const int32 NumBlocks = *reinterpret_cast<int32*>(NamePool + Off::NameArray::MaxChunkIndex);
+
+	std::cerr << std::format("NameArray: CurrentBlock at 0x{:X} (NumBlocks = 0x{:X}), ByteCursor at 0x{:X}, Blocks at 0x{:X}\n", Off::NameArray::MaxChunkIndex, NumBlocks, Off::NameArray::ByteCursor, Off::NameArray::ChunksStart) << std::endl;
 
 	constexpr uint64 CoreUObjAsUint64 = 0x6A624F5565726F43; // little endian "jbOUeroC" ["/Script/CoreUObject"]
 	constexpr uint32 NoneAsUint32 = 0x656E6F4E; // little endian "None"
@@ -261,23 +523,111 @@ bool NameArray::InitializeNamePool(uint8_t* NamePool)
 	bool bFoundCoreUObjectString = false;
 	int64 FNameEntryHeaderSize = 0x0;
 
-	constexpr int32 LoopLimit = 0x1000;
+	/*
+	* A whole block, not 0x1000 bytes. On a game the size of Fortnite "/Script/CoreUObject" sits well past the first
+	* 0x1000 bytes of block 0, so this check failed and the caller reported it as GNames-encryption.
+	*/
+	constexpr int32 LoopLimit = 0x10000;
 
-	for (int i = 0; i < LoopLimit; i++)
+	const int32 NumBlocksToProbe = NumBlocks < 0x4 ? NumBlocks + 0x1 : 0x4;
+
+	for (int Block = 0x0; Block < NumBlocksToProbe && !bFoundCoreUObjectString; Block++)
 	{
-		if (*reinterpret_cast<uint32*>(*ChunkPtr + i) == NoneAsUint32 && FNameEntryHeaderSize == 0)
+		uint8_t* const BlockPtr = ChunkPtr[Block];
+
+		if (!BlockPtr || Platform::IsBadReadPtr(BlockPtr))
+			continue;
+
+		for (int i = 0; i < LoopLimit; i++)
 		{
-			FNameEntryHeaderSize = i;
+			/* "None" is name index 0, so it only identifies the header size inside the very first block. */
+			if (Block == 0x0 && *reinterpret_cast<uint32*>(BlockPtr + i) == NoneAsUint32 && FNameEntryHeaderSize == 0)
+			{
+				FNameEntryHeaderSize = i;
+			}
+			else if (*reinterpret_cast<uint64*>(BlockPtr + i) == CoreUObjAsUint64)
+			{
+				bFoundCoreUObjectString = true;
+				break;
+			}
 		}
-		else if (*reinterpret_cast<uint64*>(*ChunkPtr + i) == CoreUObjAsUint64)
+	}
+
+	if (!bFoundCoreUObjectString && ChunkPtr[0] && !Platform::IsBadReadPtr(ChunkPtr[0]))
+	{
+		/*
+		* Nothing readable in the block. The entry headers parsed fine above, so the structure is intact and only the
+		* characters are scrambled. Test for a positional XOR before declaring the pool unusable.
+		*/
+		const int32 DerivedShift = DeriveLengthShiftCount(ChunkPtr[0], LoopLimit, 0x2);
+
+		int32 RecoveredKeyLength = 0x0;
+
+		if (DerivedShift > 0x0 && DeriveNameDecryptionKey(ChunkPtr, NumBlocks < 0x40 ? NumBlocks + 0x1 : 0x40, 0x20000, 0x2, DerivedShift, FNameEntry::NameDecryptionKey, sizeof(FNameEntry::NameDecryptionKey), RecoveredKeyLength))
 		{
+			FNameEntry::bUseNameDecryption = true;
+			FNameEntry::FNameEntryLengthShiftCount = DerivedShift;
+
+			FNameEntryHeaderSize = 0x2;
 			bFoundCoreUObjectString = true;
-			break;
+
+			std::cerr << std::format("NameArray: FName entries are encrypted. Recovered the positional XOR key (length-shift 0x{:X}, known-plaintext depth 0x{:X}).", DerivedShift, RecoveredKeyLength) << std::endl;
+			std::cerr << "Key[0x00..0x3F]: ";
+
+			for (int i = 0x0; i < 0x40; i++)
+				std::cerr << std::format("{:02X} ", static_cast<uint32>(FNameEntry::NameDecryptionKey[i]));
+
+			std::cerr << std::endl;
+
+			std::cerr << "First decoded names: ";
+
+			int32 SampleOffset = 0x0;
+
+			for (int32 i = 0x0; i < 0xC; i++)
+			{
+				const uint16 SampleHeader = *reinterpret_cast<const uint16*>(ChunkPtr[0] + SampleOffset);
+				const int32 SampleLen = SampleHeader >> DerivedShift;
+
+				if (SampleLen <= 0x0 || SampleLen > 0x80)
+					break;
+
+				const uint8* const SampleChars = ChunkPtr[0] + SampleOffset + 0x2;
+
+				std::string Decoded(SampleLen, char(0));
+
+				for (int32 j = 0x0; j < SampleLen; j++)
+					Decoded[j] = static_cast<char>(SampleChars[j] ^ FNameEntry::NameDecryptionKey[j & 0xFF]);
+
+				std::cerr << Decoded << "  ";
+
+				SampleOffset = (SampleOffset + 0x2 + SampleLen + 0x1) & ~0x1;
+			}
+
+			std::cerr << std::endl;
 		}
 	}
 
 	if (!bFoundCoreUObjectString)
-		return false;
+	{
+		/* The CoreUObject match is only a sanity-check. The header size comes from the "None" entry, and that is what is actually needed. */
+		if (FNameEntryHeaderSize != 0x2 && FNameEntryHeaderSize != 0x4 && FNameEntryHeaderSize != 0x6)
+		{
+			std::cerr << std::format("NameArray::InitializeNamePool: no '/Script/CoreUObject' and no usable 'None' entry (header size 0x{:X}).\n", FNameEntryHeaderSize);
+			std::cerr << "First 0x80 bytes of block 0:\n";
+
+			if (ChunkPtr[0] && !Platform::IsBadReadPtr(ChunkPtr[0]))
+			{
+				for (int i = 0x0; i < 0x80; i++)
+					std::cerr << std::format("{:02X} ", static_cast<uint32>(ChunkPtr[0][i]));
+			}
+
+			std::cerr << "\n" << std::endl;
+
+			return false;
+		}
+
+		std::cerr << std::format("NameArray::InitializeNamePool: '/Script/CoreUObject' not found, continuing on the 'None' entry (header size 0x{:X}).\n", FNameEntryHeaderSize) << std::endl;
+	}
 
 	NameEntryStride = FNameEntryHeaderSize == 2 ? 2 : 4;
 	Off::InSDK::NameArray::FNameEntryStride = NameEntryStride;

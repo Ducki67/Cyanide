@@ -3,6 +3,7 @@
 #include "Unreal/UnrealObjects.h"
 #include "Unreal/ObjectArray.h"
 #include "OffsetFinder/Offsets.h"
+#include "Unreal/FortCrypto.h"
 
 
 void* UEFFieldClass::GetAddress()
@@ -106,6 +107,9 @@ class UEObject UEFField::GetOwnerUObject() const
 
 UEFFieldClass UEFField::GetClass() const
 {
+	if (FortCrypto::bEnabled)
+		return UEFFieldClass(FortCrypto::FieldClass(*reinterpret_cast<uint64*>(Field + Off::FField::Class)));
+
 	return UEFFieldClass(*reinterpret_cast<void**>(Field + Off::FField::Class));
 }
 
@@ -116,6 +120,9 @@ FName UEFField::GetFName() const
 
 UEFField UEFField::GetNext() const
 {
+	if (FortCrypto::bEnabled)
+		return UEFField(FortCrypto::FieldPtr(*reinterpret_cast<uint64*>(Field + Off::FField::Next)));
+
 	return UEFField(*reinterpret_cast<void**>(Field + Off::FField::Next));
 }
 
@@ -256,6 +263,9 @@ EObjectFlags UEObject::GetFlags() const
 
 int32 UEObject::GetIndex() const
 {
+	if (FortCrypto::bEnabled)
+		return FortCrypto::ObjectIndex(*reinterpret_cast<uint32*>(Object + Off::UObject::Index));
+
 	return *reinterpret_cast<int32*>(Object + Off::UObject::Index);
 }
 
@@ -286,7 +296,13 @@ bool UEObject::HasAnyFlags(EObjectFlags Flags) const
 
 bool UEObject::IsA(EClassCastFlags TypeFlags) const
 {
-	return (TypeFlags != EClassCastFlags::None ? GetClass().IsType(TypeFlags) : true);
+	if (TypeFlags == EClassCastFlags::None)
+		return true;
+
+	const UEClass Class = GetClass();
+
+	/* An object that is mid-construction or being torn down has no class yet, and reading CastFlags off it faults. */
+	return Class ? Class.IsType(TypeFlags) : false;
 }
 
 bool UEObject::IsA(UEClass Class) const
@@ -468,6 +484,9 @@ void UEObject::ProcessEvent(UEFunction Func, void* Params)
 
 UEField UEField::GetNext() const
 {
+	if (FortCrypto::bEnabled)
+		return UEField(FortCrypto::AutoFieldPtr(*reinterpret_cast<uint64*>(Object + Off::UField::Next)));
+
 	return UEField(*reinterpret_cast<void**>(Object + Off::UField::Next));
 }
 
@@ -634,11 +653,17 @@ UEStruct UEStruct::GetSuper() const
 
 UEField UEStruct::GetChild() const
 {
+	if (FortCrypto::bEnabled)
+		return UEField(FortCrypto::AutoFieldPtr(*reinterpret_cast<uint64*>(Object + Off::UStruct::Children)));
+
 	return UEField(*reinterpret_cast<void**>(Object + Off::UStruct::Children));
 }
 
 UEFField UEStruct::GetChildProperties() const
 {
+	if (FortCrypto::bEnabled)
+		return UEFField(FortCrypto::FieldPtr(*reinterpret_cast<uint64*>(Object + Off::UStruct::ChildProperties)));
+
 	return UEFField(*reinterpret_cast<void**>(Object + Off::UStruct::ChildProperties));
 }
 
@@ -649,6 +674,9 @@ int16 UEStruct::GetMinAlignment() const
 
 int32 UEStruct::GetStructSize() const
 {
+	if (FortCrypto::bEnabled)
+		return FortCrypto::StructSize(*reinterpret_cast<uint32*>(Object + Off::UStruct::Size));
+
 	return *reinterpret_cast<int32*>(Object + Off::UStruct::Size);
 }
 
@@ -756,6 +784,9 @@ bool UEStruct::HasMembers() const
 
 EClassCastFlags UEClass::GetCastFlags() const
 {
+	if (FortCrypto::bEnabled)
+		return static_cast<EClassCastFlags>(FortCrypto::CastFlags(*reinterpret_cast<uint64*>(Object + Off::UClass::CastFlags)));
+
 	return *reinterpret_cast<EClassCastFlags*>(Object + Off::UClass::CastFlags);
 }
 
@@ -895,16 +926,25 @@ int32 UEProperty::GetArrayDim() const
 
 int32 UEProperty::GetSize() const
 {
+	if (FortCrypto::bEnabled)
+		return FortCrypto::ElementSize(*reinterpret_cast<uint32*>(Base + Off::Property::ElementSize));
+
 	return *reinterpret_cast<int32*>(Base + Off::Property::ElementSize);
 }
 
 int32 UEProperty::GetOffset() const
 {
+	if (FortCrypto::bEnabled)
+		return FortCrypto::PropertyOffset(*reinterpret_cast<uint32*>(Base + Off::Property::Offset_Internal));
+
 	return *reinterpret_cast<int32*>(Base + Off::Property::Offset_Internal);
 }
 
 EPropertyFlags UEProperty::GetPropertyFlags() const
 {
+	if (FortCrypto::bEnabled)
+		return static_cast<EPropertyFlags>(FortCrypto::PropertyFlags(*reinterpret_cast<uint64*>(Base + Off::Property::PropertyFlags)));
+
 	return *reinterpret_cast<EPropertyFlags*>(Base + Off::Property::PropertyFlags);
 }
 
@@ -1282,11 +1322,17 @@ std::string UEByteProperty::GetCppType() const
 
 uint8 UEBoolProperty::GetFieldMask() const
 {
+	if (FortCrypto::bEnabled)
+		return *reinterpret_cast<uint8*>(Base + 0x6A);
+
 	return reinterpret_cast<Off::BoolProperty::UBoolPropertyBase*>(Base + Off::BoolProperty::Base)->FieldMask;
 }
 
 uint8 UEBoolProperty::GetByteOffset() const
 {
+	if (FortCrypto::bEnabled)
+		return *reinterpret_cast<uint8*>(Base + 0x6B);
+
 	return reinterpret_cast<Off::BoolProperty::UBoolPropertyBase*>(Base + Off::BoolProperty::Base)->ByteOffset;
 }
 
@@ -1313,6 +1359,9 @@ uint8 UEBoolProperty::GetBitIndex() const
 
 bool UEBoolProperty::IsNativeBool() const
 {
+	if (FortCrypto::bEnabled)
+		return GetFieldMask() == 0xFF;
+
 	return reinterpret_cast<Off::BoolProperty::UBoolPropertyBase*>(Base + Off::BoolProperty::Base)->FieldMask == 0xFF;
 }
 

@@ -73,6 +73,10 @@ void StructManager::InitAlignmentsAndNames()
 
 	for (UEStruct ObjAsStruct : AllStructs)
 	{
+		/* The game keeps running while the SDK is generated, so an object can lose its class between the two passes. */
+		if (!ObjAsStruct || !ObjAsStruct.GetClass())
+			continue;
+
 		// Add name to override info
 		StructInfo& NewOrExistingInfo = StructInfoOverrides[ObjAsStruct.GetIndex()];
 

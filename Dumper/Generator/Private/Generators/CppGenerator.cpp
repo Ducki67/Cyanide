@@ -4,12 +4,19 @@
 #include <unordered_set>
 
 #include "Unreal/ObjectArray.h"
+#include "Unreal/NameArray.h"
 #include "Generators/CppGenerator.h"
 #include "Wrappers/MemberWrappers.h"
 #include "Managers/MemberManager.h"
 #include "SharedPredefinedMembers.h"
 
 #include "../Settings.h"
+#include <malloc.h>
+#include <fstream>
+
+#include <functional>
+#define NOMINMAX
+#include <Windows.h>
 
 constexpr std::string GetTypeFromSize(uint8 Size, bool bIsSigned = false)
 {
@@ -500,13 +507,17 @@ std::string CppGenerator::GenerateSingleFunction(const FunctionWrapper& Func, co
 	bool bHasParamsToInit = false;
 	bool bHasOutPtrParamsToInit = false;
 	bool bHasOutRefParamsToInit = false;
+	std::string ReturnParamName = "ReturnValue";
 
 	for (const ParamInfo& PInfo : FuncInfo.UnrealFuncParams)
 	{
 		ParamDescriptionCommentString += std::format("// {:{}}{:{}}({})\n", PInfo.Type, 40, PInfo.Name, 55, StringifyPropertyFlags(PInfo.PropFlags));
 
 		if (PInfo.bIsRetParam)
+		{
+			ReturnParamName = PInfo.Name;
 			continue;
+		}
 
 		if (PInfo.bIsOutPtr)
 		{
@@ -539,9 +550,9 @@ std::string CppGenerator::GenerateSingleFunction(const FunctionWrapper& Func, co
 
 	Func->FunctionFlags = Flgs;)";
 
-	constexpr const char* ReturnValueString = R"(
+	const std::string ReturnValueString = std::format(R"(
 
-	return Parms.ReturnValue;)";
+	return Parms.{};)", ReturnParamName);
 
 	UEFunction UnrealFunc = Func.GetUnrealFunction();
 
@@ -644,7 +655,7 @@ R"(	static class UFunction* Func = nullptr;
 , bIsNativeFunc ? RestoreFunctionFlagsString : ""
 , bHasOutRefParamsToInit ? OutRefAssignments : ""
 , bHasOutPtrParamsToInit ? OutPtrAssignments : ""
-, !FuncInfo.bIsReturningVoid ? ReturnValueString : "");
+, !FuncInfo.bIsReturningVoid ? ReturnValueString : std::string());
 
 	FunctionFile << FunctionImplementation;
 
@@ -878,6 +889,161 @@ R"({{
 	}
 
 	return InHeaderFunctionText;
+}
+
+namespace
+{
+	struct FGuardFault
+	{
+		DWORD Code = 0;
+		uintptr_t Address = 0;
+	};
+
+	std::vector<std::string> SkippedTypes;
+
+	std::ofstream ProgressLog;
+
+	void LogProgress(const std::string& Line)
+	{
+		if (!ProgressLog.is_open())
+			return;
+
+		ProgressLog << Line << "\n";
+		ProgressLog.flush();
+	}
+
+	int CaptureFault(EXCEPTION_POINTERS* Info, FGuardFault* Fault)
+	{
+		Fault->Code = Info->ExceptionRecord->ExceptionCode;
+		Fault->Address = reinterpret_cast<uintptr_t>(Info->ExceptionRecord->ExceptionAddress);
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+
+	bool RunGuarded(const std::function<void()>& Body, FGuardFault& Fault)
+	{
+		__try
+		{
+			Body();
+			return true;
+		}
+		__except (CaptureFault(GetExceptionInformation(), &Fault))
+		{
+			if (Fault.Code == EXCEPTION_STACK_OVERFLOW)
+				_resetstkoflw();
+
+			return false;
+		}
+	}
+
+	std::string DescribeFault(const FGuardFault& Fault)
+	{
+		HMODULE Module = nullptr;
+		GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(Fault.Address), &Module);
+
+		char ModuleName[MAX_PATH] = "?";
+
+		if (Module)
+			GetModuleFileNameA(Module, ModuleName, MAX_PATH);
+
+		const char* ShortName = strrchr(ModuleName, '\\');
+
+		return std::format("exception 0x{:08X} at {}+0x{:X}", Fault.Code, ShortName ? ShortName + 1 : ModuleName, Fault.Address - reinterpret_cast<uintptr_t>(Module));
+	}
+
+	/* Rewinds every stream to where it was before the failed type and blanks what was written since, so the output stays valid C++. */
+	void RewindStreams(std::initializer_list<std::pair<std::ofstream*, std::streampos>> Streams, std::ofstream& PlaceholderStream, const std::string& Placeholder)
+	{
+		for (const auto& [Stream, Start] : Streams)
+		{
+			if (!Stream->is_open() || Start == std::streampos(-1))
+				continue;
+
+			Stream->clear();
+
+			const std::streampos End = Stream->tellp();
+			Stream->seekp(Start);
+
+			if (Stream == &PlaceholderStream)
+				*Stream << Placeholder;
+
+			const std::streamoff Written = Stream->tellp() - Start;
+			const std::streamoff Blank = (End - Start) - Written;
+
+			if (Blank > 0)
+				*Stream << std::string(static_cast<size_t>(Blank), ' ');
+		}
+	}
+}
+
+void CppGenerator::GenerateStructGuarded(const StructWrapper& Struct, StreamType& StructFile, StreamType& FunctionFile, StreamType& ParamFile, StreamType& AssertionFile, int32 PackageIndex)
+{
+	const std::streampos StructStart = StructFile.is_open() ? StructFile.tellp() : std::streampos(-1);
+	const std::streampos FunctionStart = FunctionFile.is_open() ? FunctionFile.tellp() : std::streampos(-1);
+	const std::streampos ParamStart = ParamFile.is_open() ? ParamFile.tellp() : std::streampos(-1);
+	const std::streampos AssertionStart = AssertionFile.is_open() ? AssertionFile.tellp() : std::streampos(-1);
+
+	FGuardFault Fault;
+
+	if (RunGuarded([&]() { GenerateStruct(Struct, StructFile, FunctionFile, ParamFile, AssertionFile, PackageIndex); }, Fault))
+		return;
+
+	std::string FullName = "<unknown>";
+	std::string Placeholder;
+
+	FGuardFault PlaceholderFault;
+	RunGuarded([&]()
+	{
+		FullName = Struct.GetFullName();
+
+		const StructWrapper Super = Struct.GetSuper();
+		const bool bHasSuper = Super.IsValid() && !Struct.IsFunction() && !Struct.IsInterface();
+		const int32 SuperSize = bHasSuper ? Super.GetSize() : 0x0;
+		const int32 PadSize = (std::max)(Struct.GetSize() - SuperSize, 0x1);
+
+		Placeholder = std::format("\n// {}\n// skipped by Dumper-7: {}\n{} alignas(0x{:02X}) {}{}\n{{\npublic:\n\tuint8 Pad_Skipped[0x{:04X}];\n}};\n",
+			FullName, DescribeFault(Fault), Struct.IsClass() ? "class" : "struct", Struct.GetAlignment(), GetStructPrefixedName(Struct),
+			bHasSuper ? (" : public " + GetStructPrefixedName(Super)) : "", PadSize);
+	}, PlaceholderFault);
+
+	RewindStreams({ { &StructFile, StructStart }, { &FunctionFile, FunctionStart }, { &ParamFile, ParamStart }, { &AssertionFile, AssertionStart } }, StructFile, Placeholder);
+
+	const std::string Entry = FullName + " -> " + DescribeFault(Fault);
+	SkippedTypes.push_back(Entry);
+	LogProgress("  skipped " + Entry);
+
+	std::cerr << "Skipped " << Entry << std::endl;
+}
+
+void CppGenerator::GenerateEnumGuarded(const EnumWrapper& Enum, StreamType& StructFile)
+{
+	const std::streampos Start = StructFile.is_open() ? StructFile.tellp() : std::streampos(-1);
+
+	FGuardFault Fault;
+
+	if (RunGuarded([&]() { GenerateEnum(Enum, StructFile); }, Fault))
+		return;
+
+	RewindStreams({ { &StructFile, Start } }, StructFile, std::string());
+
+	std::string FullName = "<unknown enum>";
+	FGuardFault NameFault;
+	RunGuarded([&]() { FullName = Enum.GetFullName(); }, NameFault);
+
+	const std::string Entry = FullName + " -> " + DescribeFault(Fault);
+	SkippedTypes.push_back(Entry);
+	LogProgress("  skipped " + Entry);
+
+	std::cerr << "Skipped " << Entry << std::endl;
+}
+
+void CppGenerator::WriteSkippedTypes()
+{
+	StreamType Report(MainFolder / "SkippedTypes.txt");
+
+	for (const std::string& Entry : SkippedTypes)
+		Report << Entry << "\n";
+
+	std::cerr << "\n" << SkippedTypes.size() << " type(s) were skipped, see SkippedTypes.txt\n" << std::endl;
 }
 
 void CppGenerator::GenerateStruct(const StructWrapper& Struct, StreamType& StructFile, StreamType& FunctionFile, StreamType& ParamFile, StreamType& AssertionFile, int32 PackageIndex, const std::string& StructNameOverride)
@@ -1931,25 +2097,33 @@ void CppGenerator::WriteFileEnd(StreamType& File, EFileType Type)
 
 void CppGenerator::Generate()
 {
+	ProgressLog.open(MainFolder / "Dumper7-Progress.txt", std::ios::out | std::ios::trunc);
+	LogProgress("Generate start");
+
 	// Generate SDK.hpp with sorted packages
 	StreamType SdkHpp(MainFolder / "SDK.hpp");
 	GenerateSDKHeader(SdkHpp);
+	SdkHpp.close();
 
 	// Generate PropertyFixup.hpp
 	StreamType PropertyFixup(MainFolder / "PropertyFixup.hpp");
 	GeneratePropertyFixupFile(PropertyFixup);
+	PropertyFixup.close();
 
 	// Generate NameCollisions.inl file containing forward declarations for classes in namespaces (potentially requires lock)
 	StreamType NameCollisionsInl(MainFolder / "NameCollisions.inl");
 	GenerateNameCollisionsInl(NameCollisionsInl);
+	NameCollisionsInl.close();
 
 	// Generate UnrealContainers.hpp
 	StreamType UnrealContainers(MainFolder / "UnrealContainers.hpp");
 	GenerateUnrealContainers(UnrealContainers);
+	UnrealContainers.close();
 
 	// Generate UtfN.hpp
 	StreamType UnicodeLib(MainFolder / "UtfN.hpp");
 	GenerateUnicodeLib(UnicodeLib);
+	UnicodeLib.close();
 
 	StreamType DebugAssertions;
 
@@ -1966,6 +2140,9 @@ void CppGenerator::Generate()
 	StreamType BasicHpp(Subfolder / "Basic.hpp");
 	StreamType BasicCpp(Subfolder / "Basic.cpp");
 	GenerateBasicFiles(BasicHpp, BasicCpp, (Settings::Debug::bGenerateAssertionFile ? DebugAssertions : BasicHpp));
+	BasicHpp.close();
+	BasicCpp.close();
+	DebugAssertions.flush();
 
 
 	// Generates all packages and writes them to files
@@ -1976,6 +2153,9 @@ void CppGenerator::Generate()
 
 		const std::string FileName = Settings::CppGenerator::FilePrefix + Package.GetName();
 		const std::u8string U8FileName = reinterpret_cast<const std::u8string&>(FileName);
+
+		LogProgress(std::format("Package {} {}", Package.GetIndex(), FileName));
+		FGuardFault HeadFault;
 
 		StreamType ClassesFile;
 		StreamType StructsFile;
@@ -1990,10 +2170,8 @@ void CppGenerator::Generate()
 			if (!ClassesFile.is_open())
 				std::cerr << "Error opening file \"" << (FileName + "_classes.hpp") << "\"" << std::endl;
 
-			WriteFileHead(ClassesFile, Package, EFileType::Classes);
-
-			/* Write enum foward declarations before all of the classes */
-			GenerateEnumFwdDeclarations(ClassesFile, Package, true);
+			if (!RunGuarded([&]() { WriteFileHead(ClassesFile, Package, EFileType::Classes); GenerateEnumFwdDeclarations(ClassesFile, Package, true); }, HeadFault))
+				LogProgress("  classes head fault " + DescribeFault(HeadFault));
 		}
 
 		if (Package.HasStructs() || Package.HasEnums())
@@ -2003,10 +2181,8 @@ void CppGenerator::Generate()
 			if (!StructsFile.is_open())
 				std::cerr << "Error opening file \"" << (FileName + "_structs.hpp") << "\"" << std::endl;
 
-			WriteFileHead(StructsFile, Package, EFileType::Structs);
-
-			/* Write enum foward declarations before all of the structs */
-			GenerateEnumFwdDeclarations(StructsFile, Package, false);
+			if (!RunGuarded([&]() { WriteFileHead(StructsFile, Package, EFileType::Structs); GenerateEnumFwdDeclarations(StructsFile, Package, false); }, HeadFault))
+				LogProgress("  structs head fault " + DescribeFault(HeadFault));
 		}
 
 		if (Package.HasParameterStructs())
@@ -2016,7 +2192,8 @@ void CppGenerator::Generate()
 			if (!ParametersFile.is_open())
 				std::cerr << "Error opening file \"" << (FileName + "_parameters.hpp") << "\"" << std::endl;
 
-			WriteFileHead(ParametersFile, Package, EFileType::Parameters);
+			if (!RunGuarded([&]() { WriteFileHead(ParametersFile, Package, EFileType::Parameters); }, HeadFault))
+				LogProgress("  parameters head fault " + DescribeFault(HeadFault));
 		}
 
 		if (Package.HasFunctions())
@@ -2026,7 +2203,8 @@ void CppGenerator::Generate()
 			if (!FunctionsFile.is_open())
 				std::cerr << "Error opening file \"" << (FileName + "_functions.cpp") << "\"" << std::endl;
 
-			WriteFileHead(FunctionsFile, Package, EFileType::Functions);
+			if (!RunGuarded([&]() { WriteFileHead(FunctionsFile, Package, EFileType::Functions); }, HeadFault))
+				LogProgress("  functions head fault " + DescribeFault(HeadFault));
 		}
 
 		const int32 PackageIndex = Package.GetIndex();
@@ -2038,7 +2216,7 @@ void CppGenerator::Generate()
 		*/
 		for (int32 EnumIdx : Package.GetEnums())
 		{
-			GenerateEnum(ObjectArray::GetByIndex<UEEnum>(EnumIdx), StructsFile);
+			GenerateEnumGuarded(ObjectArray::GetByIndex<UEEnum>(EnumIdx), StructsFile);
 		}
 
 		if (Package.HasStructs())
@@ -2049,7 +2227,7 @@ void CppGenerator::Generate()
 
 			DependencyManager::OnVisitCallbackType GenerateStructCallback = [&](int32 Index) -> void
 			{
-				GenerateStruct(ObjectArray::GetByIndex<UEStruct>(Index), StructsFile, FunctionsFile, ParametersFile, FileForAssertions, PackageIndex);
+				GenerateStructGuarded(ObjectArray::GetByIndex<UEStruct>(Index), StructsFile, FunctionsFile, ParametersFile, FileForAssertions, PackageIndex);
 			};
 
 			Structs.VisitAllNodesWithCallback(GenerateStructCallback);
@@ -2063,7 +2241,7 @@ void CppGenerator::Generate()
 
 			DependencyManager::OnVisitCallbackType GenerateClassCallback = [&](int32 Index) -> void
 			{
-				GenerateStruct(ObjectArray::GetByIndex<UEStruct>(Index), ClassesFile, FunctionsFile, ParametersFile, FileForAssertions, PackageIndex);
+				GenerateStructGuarded(ObjectArray::GetByIndex<UEStruct>(Index), ClassesFile, FunctionsFile, ParametersFile, FileForAssertions, PackageIndex);
 			};
 
 			Classes.VisitAllNodesWithCallback(GenerateClassCallback);
@@ -2082,7 +2260,13 @@ void CppGenerator::Generate()
 
 		if (Package.HasFunctions())
 			WriteFileEnd(FunctionsFile, EFileType::Functions);
+
+		DebugAssertions.flush();
+		LogProgress("  done");
 	}
+
+	LogProgress("All packages done");
+	WriteSkippedTypes();
 
 	if constexpr (Settings::Debug::bGenerateAssertionFile)
 	{
@@ -4694,7 +4878,7 @@ R"({
 				.CustomComment = "",
 				.ReturnType = "int32", .NameWithParams = "GetTypedId()", .Body = 
 R"({
-	return reinterpret_cast<int32>(Id);
+	return *reinterpret_cast<const int32*>(Id);
 })",
 				.bIsStatic = false, .bIsConst = true, .bIsBodyInline = true
 			},
@@ -4702,7 +4886,7 @@ R"({
 				.CustomComment = "",
 				.ReturnType = "uint32", .NameWithParams = "GetNumber()", .Body =
 R"({
-	return reinterpret_cast<uint32>(Number);
+	return *reinterpret_cast<const uint32*>(Number);
 })",
 				.bIsStatic = false, .bIsConst = true, .bIsBodyInline = true
 			},
@@ -4714,7 +4898,7 @@ R"({
 			FStringData.Properties.push_back(
 				PredefinedMember{
 					.Comment = "NOT AUTO-GENERATED PROPERTY",
-					.Type = "FNumberedData", .Name = "AnsiName", .Offset = 0x10, .Size = FNumberedDataSize, .ArrayDim = 0x400, .Alignment = alignof(char),
+					.Type = "FNumberedData", .Name = "NumberedName", .Offset = 0x0, .Size = FNumberedDataSize, .ArrayDim = 0x1, .Alignment = alignof(char),
 					.bIsStatic = false, .bIsZeroSizeMember = false, .bIsBitField = false, .BitIndex = 0xFF
 				}
 			);
@@ -4777,7 +4961,20 @@ R"({
 			},
 			PredefinedFunction {
 				.CustomComment = "",
-				.ReturnType = "std::string", .NameWithParams = "GetString()", .Body =
+				.ReturnType = "std::string", .NameWithParams = "GetString()", .Body = ::FNameEntry::UsesNameDecryption() ?
+R"({
+	if (IsWide())
+	{
+		return UtfN::Utf16StringToUtf8String<std::string>(Name.WideName, Header.Len);
+	}
+
+	std::string Decoded(Name.AnsiName, Header.Len);
+
+	for (int32 i = 0; i < Header.Len; i++)
+		Decoded[i] = static_cast<char>(static_cast<uint8>(Decoded[i]) ^ NameKey[i & 0xFF]);
+
+	return Decoded;
+})" :
 R"({
 	if (IsWide())
 	{
@@ -4789,6 +4986,43 @@ R"({
 				.bIsStatic = false, .bIsConst = true, .bIsBodyInline = true
 			},
 		};
+
+		if (::FNameEntry::UsesNameDecryption())
+		{
+			const uint8* Key = ::FNameEntry::GetNameDecryptionKey();
+
+			bool bIsProgression = true;
+			for (int32 i = 0x2; i < 0x100 && bIsProgression; i++)
+				bIsProgression = static_cast<uint8>(Key[i] - Key[i - 0x1]) == static_cast<uint8>(Key[0x1] - Key[0x0]);
+
+			std::string KeyBytes;
+			for (int32 i = 0x0; i < 0x100; i++)
+				KeyBytes += std::format("{}0x{:02X}", (i == 0x0 ? "" : (i % 0x10 == 0x0 ? ",\n\t\t" : ", ")), Key[i]);
+
+			FNameEntry.Properties.push_back(PredefinedMember{
+				.Comment = "NOT AUTO-GENERATED PROPERTY",
+				.Type = "inline uint8", .Name = "NameKey[0x100]", .Offset = 0x0, .Size = 0x100, .ArrayDim = 0x1, .Alignment = 0x1,
+				.bIsStatic = true, .bIsZeroSizeMember = false, .bIsBitField = false, .BitIndex = 0xFF, .DefaultValue = "{\n\t\t" + KeyBytes + "\n\t}"
+			});
+
+			FNameEntry.Functions.push_back(PredefinedFunction{
+				.CustomComment = "Entry strings are XOR-ed with a positional key. When the key is an arithmetic progression it is re-derived from the plaintext \"None\" entry, so a per-launch key still decodes.",
+				.ReturnType = "void", .NameWithParams = "RefreshNameKey(const FNameEntry* None)", .Body = bIsProgression ?
+R"({
+	if (!None || None->Header.Len != 4 || None->IsWide())
+		return;
+
+	const uint8 Start = static_cast<uint8>(None->Name.AnsiName[0]) ^ 'N';
+	const uint8 Step = static_cast<uint8>((static_cast<uint8>(None->Name.AnsiName[1]) ^ 'o') - Start);
+
+	for (int32 i = 0; i < 0x100; i++)
+		NameKey[i] = static_cast<uint8>(Start + i * Step);
+})" :
+R"({
+})",
+				.bIsStatic = true, .bIsConst = false, .bIsBodyInline = true
+			});
+		}
 
 		constexpr int32 SizeOfChunkPtrs = 0x2000 * sizeof(void*);
 
@@ -5021,15 +5255,18 @@ R"({
 
 	const FNameEntry* Entry = FName::GNames->GetEntryByIndex(GetDisplayIndex());
 
-	if (Entry->Header.Length == 0)
-	{{
-		if (Entry->Number > 0)
-			return FName::GNames->GetEntryByIndex(Entry->NumberedName.Id)->GetString() + "_" + std::to_string(Entry->Number - 1);
+	if (Entry->Header.Len == 0)
+	{
+		const uint32 Number = Entry->Name.NumberedName.GetNumber();
+		const std::string BaseName = FName::GNames->GetEntryByIndex(Entry->Name.NumberedName.GetTypedId())->GetString();
 
-		return FName::GNames->GetEntryByIndex(Entry->NumberedName.Id)->GetString();
-	}}
+		if (Number > 0)
+			return BaseName + "_" + std::to_string(Number - 1);
 
-	return Entry.GetString();
+		return BaseName;
+	}
+
+	return Entry->GetString();
 }
 )";
 
@@ -5047,6 +5284,9 @@ R"({
 
 	if (Off::InSDK::Name::bIsAppendStringInlinedAndUsed)
 		GetNameEntryInitializationCode = "\n\tGetNameEntryFromName = reinterpret_cast<void*>(InSDKUtils::GetImageBase() + Offsets::GetNameEntry);";
+
+	if (Off::InSDK::Name::AppendNameToString == 0 && Settings::Internal::bUseNamePool && ::FNameEntry::UsesNameDecryption())
+		GetNameEntryInitializationCode += "\n\n\tFNameEntry::RefreshNameKey(GNames->GetEntryByIndex(0));";
 
 	FName.Functions =
 	{
