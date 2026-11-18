@@ -9,6 +9,7 @@
 #include "Generators/DumpspaceGenerator.h"
 
 #include "Generators/Generator.h"
+#include "Cyanide/GameOffsets.h"
 #include "OffsetFinder/Offsets.h"
 
 enum class EFortToastType : uint8
@@ -74,6 +75,8 @@ DWORD MainThread(HMODULE Module)
 	Generator::Generate<MappingGenerator>();
 	Generator::Generate<IDAMappingGenerator>();
 	Generator::Generate<DumpspaceGenerator>();
+
+	GameOffsets::Dump(Generator::GetDumperFolder(), Settings::Generator::GameVersion);
 
 	auto DumpFinishTime = std::chrono::high_resolution_clock::now();
 
