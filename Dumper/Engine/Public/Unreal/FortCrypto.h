@@ -6,17 +6,120 @@
 
 namespace FortCrypto
 {
-	inline bool bEnabled = false;
-
-	constexpr int32_t GObjects = 0x178025B8;
-	constexpr int32_t AppendString = 0x2698AB4;
-	constexpr int32_t ElementsPerChunk = 0x10000;
-	constexpr int32_t FUObjectItemSize = 0x20;
-	constexpr int32_t FUObjectItemObject = 0x8;
-
-	inline uint32_t Ror32(uint32_t Value, int Count)
+	/* Decodes a 32-bit reflected field: v = Ror((bNot ? ~v : v) ^ Xor, Ror) + Add. */
+	struct FCipher32
 	{
-		return (Value >> Count) | (Value << (32 - Count));
+		bool bNot = false;
+		uint32_t Xor = 0x0;
+		int32_t Ror = 0x0;
+		uint32_t Add = 0x0;
+	};
+
+	/* Decodes a 64-bit reflected field: v = (((bNot ? ~v : v) - Bias) ^ Xor) + Bias. */
+	struct FCipher64
+	{
+		bool bNot = false;
+		uint64_t Xor = 0x0;
+		uint64_t Bias = 0x0;
+	};
+
+	struct FLayout
+	{
+		int32_t UObjectFlags, UObjectName, UObjectOuter, UObjectIndex, UObjectClass;
+		int32_t UClassCastFlags;
+		int32_t UFieldNext;
+		int32_t UStructChildrenFallback, UStructSuperFallback, UStructChildProperties, UStructMinAlignment, UStructSize;
+		int32_t FFieldClass, FFieldNext, FFieldOwner, FFieldFlags, FFieldName;
+		int32_t FFieldClassId, FFieldClassSuper, FFieldClassFlags, FFieldClassCastFlags, FFieldClassName;
+		int32_t PropertyArrayDim, PropertyElementSize, PropertyOffset, PropertyFlags, PropertySize;
+		int32_t BoolFieldMask, BoolByteOffset;
+	};
+
+	struct FBuildProfile
+	{
+		const char* Name;
+		const char* BuildString;
+
+		int32_t GObjects;
+		int32_t AppendString;
+		int32_t ElementsPerChunk;
+		int32_t FUObjectItemSize;
+		int32_t FUObjectItemObject;
+		int32_t NumElementsOffset;
+
+		FCipher32 ObjectIndex;
+		FCipher32 NumElements;
+		FCipher32 StructSize;
+		FCipher32 PropertyOffset;
+		FCipher32 ElementSize;
+
+		FCipher64 Chunks;
+		FCipher64 ItemObject;
+		FCipher64 FieldPtr;
+		FCipher64 FieldClass;
+		FCipher64 PropertyFlags;
+		FCipher64 CastFlags;
+
+		FLayout Layout;
+	};
+
+	inline constexpr FBuildProfile Profiles[] =
+	{
+		{
+			.Name = "34.40",
+			.BuildString = "++Fortnite+Release-34.40-CL-41753727",
+
+			.GObjects = 0x178025B8,
+			.AppendString = 0x2698AB4,
+			.ElementsPerChunk = 0x10000,
+			.FUObjectItemSize = 0x20,
+			.FUObjectItemObject = 0x8,
+			.NumElementsOffset = 0x8,
+
+			.ObjectIndex = { .Ror = 3, .Add = 0u - 0xF4F65A2Eu },
+			.NumElements = { .Ror = 3, .Add = 0x93E9A9AAu },
+			.StructSize = { .Ror = 3, .Add = 0u - 0x1CA50DE6u },
+			.PropertyOffset = { .Ror = 3, .Add = 0x50637830u },
+			.ElementSize = { .Ror = 3, .Add = 0u - 0x938720F0u },
+
+			.Chunks = { .bNot = true, .Xor = 0xAF96B086ull },
+			.ItemObject = { .Xor = 0xFFFFFFFF232FCB19ull },
+			.FieldPtr = { .Xor = 0xFFFFFFFF3BAD836Full, .Bias = 0x1 },
+			.FieldClass = { .Xor = 0xFFFFFFFF923112ABull },
+			.PropertyFlags = { .bNot = true, .Xor = 0xA6F98E78ull },
+			.CastFlags = { .bNot = true, .Xor = 0x6CCF0F58ull },
+
+			.Layout =
+			{
+				.UObjectFlags = 0x8, .UObjectName = 0xC, .UObjectOuter = 0x10, .UObjectIndex = 0x18, .UObjectClass = 0x20,
+				.UClassCastFlags = 0x118,
+				.UFieldNext = 0x28,
+				.UStructChildrenFallback = 0x50, .UStructSuperFallback = 0x40, .UStructChildProperties = 0x48, .UStructMinAlignment = 0x58, .UStructSize = 0x5C,
+				.FFieldClass = 0x08, .FFieldNext = 0x10, .FFieldOwner = 0x18, .FFieldFlags = 0x20, .FFieldName = 0x24,
+				.FFieldClassId = 0x08, .FFieldClassSuper = 0x10, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x30, .FFieldClassName = 0x38,
+				.PropertyArrayDim = 0x28, .PropertyElementSize = 0x2C, .PropertyOffset = 0x3C, .PropertyFlags = 0x40, .PropertySize = 0x68,
+				.BoolFieldMask = 0x6A, .BoolByteOffset = 0x6B,
+			},
+		},
+	};
+
+	inline bool bEnabled = false;
+	inline const FBuildProfile* Active = nullptr;
+
+	inline uint32_t Ror32(uint32_t Value, int32_t Count)
+	{
+		Count &= 31;
+		return Count ? (Value >> Count) | (Value << (32 - Count)) : Value;
+	}
+
+	inline uint32_t Decode(const FCipher32& C, uint32_t Stored)
+	{
+		return Ror32((C.bNot ? ~Stored : Stored) ^ C.Xor, C.Ror) + C.Add;
+	}
+
+	inline uint64_t Decode(const FCipher64& C, uint64_t Stored)
+	{
+		return (((C.bNot ? ~Stored : Stored) - C.Bias) ^ C.Xor) + C.Bias;
 	}
 
 	inline bool Detect()
@@ -24,9 +127,6 @@ namespace FortCrypto
 		uint8_t* Base = reinterpret_cast<uint8_t*>(GetModuleHandleW(nullptr));
 		IMAGE_NT_HEADERS* Nt = reinterpret_cast<IMAGE_NT_HEADERS*>(Base + reinterpret_cast<IMAGE_DOS_HEADER*>(Base)->e_lfanew);
 		IMAGE_SECTION_HEADER* Section = IMAGE_FIRST_SECTION(Nt);
-
-		static constexpr char Needle[] = "++Fortnite+Release-34.40-CL-41753727";
-		constexpr size_t NeedleLength = sizeof(Needle) - 1;
 
 		for (int i = 0; i < Nt->FileHeader.NumberOfSections; i++)
 		{
@@ -36,12 +136,18 @@ namespace FortCrypto
 			const uint8_t* Start = Base + Section[i].VirtualAddress;
 			const size_t Size = Section[i].Misc.VirtualSize;
 
-			for (size_t j = 0; j + NeedleLength <= Size; j++)
+			for (const FBuildProfile& Profile : Profiles)
 			{
-				if (Start[j] == '+' && memcmp(Start + j, Needle, NeedleLength) == 0)
+				const size_t NeedleLength = strlen(Profile.BuildString);
+
+				for (size_t j = 0; j + NeedleLength <= Size; j++)
 				{
-					bEnabled = true;
-					return true;
+					if (Start[j] == '+' && memcmp(Start + j, Profile.BuildString, NeedleLength) == 0)
+					{
+						Active = &Profile;
+						bEnabled = true;
+						return true;
+					}
 				}
 			}
 		}
@@ -63,24 +169,19 @@ namespace FortCrypto
 		return false;
 	}
 
-	inline int32_t ObjectIndex(uint32_t Stored)
-	{
-		return static_cast<int32_t>(Ror32(Stored, 3) - 0xF4F65A2Eu);
-	}
+	inline int32_t ObjectIndex(uint32_t Stored) { return static_cast<int32_t>(Decode(Active->ObjectIndex, Stored)); }
+	inline int32_t NumElements(uint32_t Stored) { return static_cast<int32_t>(Decode(Active->NumElements, Stored)); }
+	inline int32_t StructSize(uint32_t Stored) { return static_cast<int32_t>(Decode(Active->StructSize, Stored)); }
+	inline int32_t PropertyOffset(uint32_t Stored) { return static_cast<int32_t>(Decode(Active->PropertyOffset, Stored)); }
+	inline int32_t ElementSize(uint32_t Stored) { return static_cast<int32_t>(Decode(Active->ElementSize, Stored)); }
 
-	inline int32_t NumElements(uint32_t Stored)
-	{
-		return static_cast<int32_t>(Ror32(Stored, 3) + 0x93E9A9AAu);
-	}
-
-	inline uint8_t** Chunks(uint64_t Stored)
-	{
-		return reinterpret_cast<uint8_t**>(~Stored ^ 0xAF96B086ull);
-	}
+	inline uint8_t** Chunks(uint64_t Stored) { return reinterpret_cast<uint8_t**>(Decode(Active->Chunks, Stored)); }
+	inline uint64_t PropertyFlags(uint64_t Stored) { return Decode(Active->PropertyFlags, Stored); }
+	inline uint64_t CastFlags(uint64_t Stored) { return Decode(Active->CastFlags, Stored); }
 
 	inline void* ItemObject(uint64_t Stored)
 	{
-		const uint64_t Decoded = Stored ^ 0xFFFFFFFF232FCB19ull;
+		const uint64_t Decoded = Decode(Active->ItemObject, Stored);
 		return Stored && Decoded ? reinterpret_cast<void*>(Decoded) : nullptr;
 	}
 
@@ -89,7 +190,7 @@ namespace FortCrypto
 		if (!Stored)
 			return nullptr;
 
-		const uint64_t Decoded = ((Stored - 1) ^ 0xFFFFFFFF3BAD836Full) + 1;
+		const uint64_t Decoded = Decode(Active->FieldPtr, Stored);
 		return Decoded ? reinterpret_cast<void*>(Decoded) : nullptr;
 	}
 
@@ -104,31 +205,6 @@ namespace FortCrypto
 
 	inline void* FieldClass(uint64_t Stored)
 	{
-		return Stored ? reinterpret_cast<void*>(Stored ^ 0xFFFFFFFF923112ABull) : nullptr;
-	}
-
-	inline int32_t StructSize(uint32_t Stored)
-	{
-		return static_cast<int32_t>(Ror32(Stored, 3) - 0x1CA50DE6u);
-	}
-
-	inline int32_t PropertyOffset(uint32_t Stored)
-	{
-		return static_cast<int32_t>(Ror32(Stored, 3) + 0x50637830u);
-	}
-
-	inline int32_t ElementSize(uint32_t Stored)
-	{
-		return static_cast<int32_t>(Ror32(Stored, 3) - 0x938720F0u);
-	}
-
-	inline uint64_t PropertyFlags(uint64_t Stored)
-	{
-		return ~Stored ^ 0xA6F98E78ull;
-	}
-
-	inline uint64_t CastFlags(uint64_t Stored)
-	{
-		return ~Stored ^ 0x6CCF0F58ull;
+		return Stored ? reinterpret_cast<void*>(Decode(Active->FieldClass, Stored)) : nullptr;
 	}
 }

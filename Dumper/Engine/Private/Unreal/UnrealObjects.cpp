@@ -1323,7 +1323,7 @@ std::string UEByteProperty::GetCppType() const
 uint8 UEBoolProperty::GetFieldMask() const
 {
 	if (FortCrypto::bEnabled)
-		return *reinterpret_cast<uint8*>(Base + 0x6A);
+		return *reinterpret_cast<uint8*>(Base + FortCrypto::Active->Layout.BoolFieldMask);
 
 	return reinterpret_cast<Off::BoolProperty::UBoolPropertyBase*>(Base + Off::BoolProperty::Base)->FieldMask;
 }
@@ -1331,7 +1331,7 @@ uint8 UEBoolProperty::GetFieldMask() const
 uint8 UEBoolProperty::GetByteOffset() const
 {
 	if (FortCrypto::bEnabled)
-		return *reinterpret_cast<uint8*>(Base + 0x6B);
+		return *reinterpret_cast<uint8*>(Base + FortCrypto::Active->Layout.BoolByteOffset);
 
 	return reinterpret_cast<Off::BoolProperty::UBoolPropertyBase*>(Base + Off::BoolProperty::Base)->ByteOffset;
 }

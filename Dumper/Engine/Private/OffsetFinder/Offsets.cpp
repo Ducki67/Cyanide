@@ -322,14 +322,14 @@ void Off::Init()
 	if (FortCrypto::bEnabled)
 	{
 		Off::UObject::Vft = 0x0;
-		Off::UObject::Flags = 0x8;
-		Off::UObject::Name = 0xC;
-		Off::UObject::Outer = 0x10;
-		Off::UObject::Index = 0x18;
-		Off::UObject::Class = 0x20;
+		Off::UObject::Flags = FortCrypto::Active->Layout.UObjectFlags;
+		Off::UObject::Name = FortCrypto::Active->Layout.UObjectName;
+		Off::UObject::Outer = FortCrypto::Active->Layout.UObjectOuter;
+		Off::UObject::Index = FortCrypto::Active->Layout.UObjectIndex;
+		Off::UObject::Class = FortCrypto::Active->Layout.UObjectClass;
 		Settings::Internal::bIsObjectNameBeforeClass = true;
 
-		std::cerr << std::format("FortCrypto 34.40: UObject Flags 0x{:X} Name 0x{:X} Outer 0x{:X} Index 0x{:X} Class 0x{:X}\n", Off::UObject::Flags, Off::UObject::Name, Off::UObject::Outer, Off::UObject::Index, Off::UObject::Class);
+		std::cerr << std::format("FortCrypto {}: UObject Flags 0x{:X} Name 0x{:X} Outer 0x{:X} Index 0x{:X} Class 0x{:X}\n", FortCrypto::Active->Name, Off::UObject::Flags, Off::UObject::Name, Off::UObject::Outer, Off::UObject::Index, Off::UObject::Class);
 
 		Settings::Internal::bUseCasePreservingName = false;
 		Settings::Internal::bUseOutlineNumberName = true;
@@ -339,39 +339,39 @@ void Off::Init()
 
 		::NameArray::PostInit();
 
-		Off::UClass::CastFlags = 0x118;
+		Off::UClass::CastFlags = FortCrypto::Active->Layout.UClassCastFlags;
 		Settings::Internal::bUseFProperty = true;
 
 		Off::UStruct::Children = OffsetFinder::FindChildOffset();
 		Settings::Internal::bUseFProperty = true;
 		std::cerr << std::format("Off::UStruct::Children: 0x{:X}\n", Off::UStruct::Children);
-		OverwriteIfInvalidOffset(Off::UStruct::Children, 0x50);
+		OverwriteIfInvalidOffset(Off::UStruct::Children, FortCrypto::Active->Layout.UStructChildrenFallback);
 
-		Off::UField::Next = 0x28;
+		Off::UField::Next = FortCrypto::Active->Layout.UFieldNext;
 
 		Off::UStruct::SuperStruct = OffsetFinder::FindSuperOffset();
 		std::cerr << std::format("Off::UStruct::SuperStruct: 0x{:X}\n", Off::UStruct::SuperStruct);
-		OverwriteIfInvalidOffset(Off::UStruct::SuperStruct, 0x40);
+		OverwriteIfInvalidOffset(Off::UStruct::SuperStruct, FortCrypto::Active->Layout.UStructSuperFallback);
 
-		Off::UStruct::ChildProperties = 0x48;
-		Off::UStruct::MinAlignment = 0x58;
-		Off::UStruct::Size = 0x5C;
+		Off::UStruct::ChildProperties = FortCrypto::Active->Layout.UStructChildProperties;
+		Off::UStruct::MinAlignment = FortCrypto::Active->Layout.UStructMinAlignment;
+		Off::UStruct::Size = FortCrypto::Active->Layout.UStructSize;
 
 		Settings::Internal::bUseMaskForFieldOwner = true;
 		Off::FField::Vft = 0x00;
-		Off::FField::Class = 0x08;
-		Off::FField::Next = 0x10;
-		Off::FField::Owner = 0x18;
-		Off::FField::Flags = 0x20;
-		Off::FField::Name = 0x24;
+		Off::FField::Class = FortCrypto::Active->Layout.FFieldClass;
+		Off::FField::Next = FortCrypto::Active->Layout.FFieldNext;
+		Off::FField::Owner = FortCrypto::Active->Layout.FFieldOwner;
+		Off::FField::Flags = FortCrypto::Active->Layout.FFieldFlags;
+		Off::FField::Name = FortCrypto::Active->Layout.FFieldName;
 
-		Off::FFieldClass::Id = 0x08;
-		Off::FFieldClass::SuperClass = 0x10;
-		Off::FFieldClass::ClassFlags = 0x18;
-		Off::FFieldClass::CastFlags = 0x30;
-		Off::FFieldClass::Name = 0x38;
+		Off::FFieldClass::Id = FortCrypto::Active->Layout.FFieldClassId;
+		Off::FFieldClass::SuperClass = FortCrypto::Active->Layout.FFieldClassSuper;
+		Off::FFieldClass::ClassFlags = FortCrypto::Active->Layout.FFieldClassFlags;
+		Off::FFieldClass::CastFlags = FortCrypto::Active->Layout.FFieldClassCastFlags;
+		Off::FFieldClass::Name = FortCrypto::Active->Layout.FFieldClassName;
 
-		std::cerr << std::format("FortCrypto 34.40: CastFlags 0x{:X} UField::Next 0x{:X} ChildProperties 0x{:X} Size 0x{:X}\n\n", Off::UClass::CastFlags, Off::UField::Next, Off::UStruct::ChildProperties, Off::UStruct::Size);
+		std::cerr << std::format("FortCrypto {}: CastFlags 0x{:X} UField::Next 0x{:X} ChildProperties 0x{:X} Size 0x{:X}\n\n", FortCrypto::Active->Name, Off::UClass::CastFlags, Off::UField::Next, Off::UStruct::ChildProperties, Off::UStruct::Size);
 	}
 	else
 	{
@@ -493,15 +493,15 @@ void Off::Init()
 	if (FortCrypto::bEnabled)
 	{
 		Settings::Internal::bUseUint8ArrayDim = false;
-		Off::Property::ArrayDim = 0x28;
-		Off::Property::ElementSize = 0x2C;
-		Off::Property::Offset_Internal = 0x3C;
-		Off::Property::PropertyFlags = 0x40;
-		Off::BoolProperty::Base = 0x68;
-		Off::EnumProperty::Base = 0x68;
-		Off::InSDK::Properties::PropertySize = 0x68;
+		Off::Property::ArrayDim = FortCrypto::Active->Layout.PropertyArrayDim;
+		Off::Property::ElementSize = FortCrypto::Active->Layout.PropertyElementSize;
+		Off::Property::Offset_Internal = FortCrypto::Active->Layout.PropertyOffset;
+		Off::Property::PropertyFlags = FortCrypto::Active->Layout.PropertyFlags;
+		Off::BoolProperty::Base = FortCrypto::Active->Layout.PropertySize;
+		Off::EnumProperty::Base = FortCrypto::Active->Layout.PropertySize;
+		Off::InSDK::Properties::PropertySize = FortCrypto::Active->Layout.PropertySize;
 
-		std::cerr << std::format("FortCrypto 34.40: Property ArrayDim 0x{:X} ElementSize 0x{:X} Offset 0x{:X} Flags 0x{:X} Size 0x{:X}\n\n", Off::Property::ArrayDim, Off::Property::ElementSize, Off::Property::Offset_Internal, Off::Property::PropertyFlags, Off::InSDK::Properties::PropertySize);
+		std::cerr << std::format("FortCrypto {}: Property ArrayDim 0x{:X} ElementSize 0x{:X} Offset 0x{:X} Flags 0x{:X} Size 0x{:X}\n\n", FortCrypto::Active->Name, Off::Property::ArrayDim, Off::Property::ElementSize, Off::Property::Offset_Internal, Off::Property::PropertyFlags, Off::InSDK::Properties::PropertySize);
 	}
 	else
 	{

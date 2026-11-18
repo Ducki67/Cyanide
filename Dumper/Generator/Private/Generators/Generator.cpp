@@ -46,7 +46,7 @@ void Generator::InitEngineCore()
 	if (FortCrypto::Detect())
 	{
 		ObjectArray::InitFortCrypto();
-		FName::Init(FortCrypto::AppendString, FName::EOffsetOverrideType::AppendString);
+		FName::Init(FortCrypto::Active->AppendString, FName::EOffsetOverrideType::AppendString);
 	}
 	else
 	{

@@ -478,15 +478,15 @@ void ObjectArray::DumpObjectsWithProperties(const fs::path& Path, bool bWithPath
 
 void ObjectArray::InitFortCrypto(const char* const ModuleName)
 {
-	GObjects = reinterpret_cast<uint8_t*>(Platform::GetModuleBase(ModuleName) + FortCrypto::GObjects);
-	Off::InSDK::ObjArray::GObjects = FortCrypto::GObjects;
+	GObjects = reinterpret_cast<uint8_t*>(Platform::GetModuleBase(ModuleName) + FortCrypto::Active->GObjects);
+	Off::InSDK::ObjArray::GObjects = FortCrypto::Active->GObjects;
 
 	Off::FUObjectArray::bIsChunked = true;
 	Off::FUObjectArray::ChunkedFixedLayout = FChunkedFixedUObjectArrayLayout{ .ObjectsOffset = 0x0, .MaxElementsOffset = 0x8, .NumElementsOffset = 0x8, .MaxChunksOffset = 0x8, .NumChunksOffset = 0x8 };
 
-	NumElementsPerChunk = FortCrypto::ElementsPerChunk;
-	SizeOfFUObjectItem = FortCrypto::FUObjectItemSize;
-	FUObjectItemInitialOffset = FortCrypto::FUObjectItemObject;
+	NumElementsPerChunk = FortCrypto::Active->ElementsPerChunk;
+	SizeOfFUObjectItem = FortCrypto::Active->FUObjectItemSize;
+	FUObjectItemInitialOffset = FortCrypto::Active->FUObjectItemObject;
 
 	Off::InSDK::ObjArray::ChunkSize = NumElementsPerChunk;
 	Off::InSDK::ObjArray::FUObjectItemSize = SizeOfFUObjectItem;
@@ -506,13 +506,13 @@ void ObjectArray::InitFortCrypto(const char* const ModuleName)
 		return FortCrypto::ItemObject(*reinterpret_cast<uint64*>(Chunk + (Index % PerChunk) * FUObjectItemSize + FUObjectItemOffset));
 	};
 
-	std::cerr << std::format("FortCrypto 34.40: GObjects 0x{:X}, Num {}, Chunks {}\n\n", FortCrypto::GObjects, Num(), static_cast<void*>(FortCrypto::Chunks(*reinterpret_cast<uint64*>(GObjects))));
+	std::cerr << std::format("FortCrypto {}: GObjects 0x{:X}, Num {}, Chunks {}\n\n", FortCrypto::Active->Name, FortCrypto::Active->GObjects, Num(), static_cast<void*>(FortCrypto::Chunks(*reinterpret_cast<uint64*>(GObjects))));
 }
 
 int32 ObjectArray::Num()
 {
 	if (FortCrypto::bEnabled)
-		return FortCrypto::NumElements(*reinterpret_cast<uint32*>(GObjects + 0x8));
+		return FortCrypto::NumElements(*reinterpret_cast<uint32*>(GObjects + FortCrypto::Active->NumElementsOffset));
 
 	return *reinterpret_cast<int32*>(GObjects + Off::FUObjectArray::GetNumElementsOffset());
 }
@@ -528,7 +528,7 @@ int32 ObjectArray::Max()
 int32 ObjectArray::NumChunks()
 {
 	if (FortCrypto::bEnabled)
-		return (Num() + FortCrypto::ElementsPerChunk - 1) / FortCrypto::ElementsPerChunk;
+		return (Num() + FortCrypto::Active->ElementsPerChunk - 1) / FortCrypto::Active->ElementsPerChunk;
 
 	return *reinterpret_cast<int32*>(GObjects + Off::FUObjectArray::GetNumChunksOffset());
 }
