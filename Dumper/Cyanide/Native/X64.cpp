@@ -172,6 +172,9 @@ namespace X64
 			Out.Rex = *P++;
 
 		const bool bRexW = (Out.Rex & 0x8) != 0;
+		uint8_t ExtR = (Out.Rex >> 2) & 1, ExtX = (Out.Rex >> 1) & 1, ExtB = Out.Rex & 1;
+		Out.bW = bRexW;
+		Out.bOpSize16 = bOpSize16;
 
 		FOpInfo Info{};
 		uint8_t Map = 0;
@@ -182,21 +185,33 @@ namespace X64
 		{
 			bVex = true;
 
+			ExtR = (~P[0] >> 7) & 1;
+
 			if (Op == 0xC5)
 			{
+				ExtX = 0;
+				ExtB = 0;
 				Map = 1;
 				P += 1;
 			}
 			else if (Op == 0xC4)
 			{
+				ExtX = (~P[0] >> 6) & 1;
+				ExtB = (~P[0] >> 5) & 1;
+				Out.bW = (P[1] >> 7) & 1;
 				Map = P[0] & 0x1F;
 				P += 2;
 			}
 			else
 			{
+				ExtX = (~P[0] >> 6) & 1;
+				ExtB = (~P[0] >> 5) & 1;
+				Out.bW = (P[1] >> 7) & 1;
 				Map = P[0] & 0x7;
 				P += 3;
 			}
+
+			Out.bVex = true;
 
 			Op = *P++;
 
@@ -256,6 +271,9 @@ namespace X64
 			Out.Mod = ModRM >> 6;
 			Out.Reg = (ModRM >> 3) & 0x7;
 			Out.Rm = ModRM & 0x7;
+			Out.RegFull = Out.Reg | (ExtR << 3);
+			Out.RmFull = Out.Rm | (ExtB << 3);
+			Out.BaseFull = Out.RmFull;
 
 			if (Out.Mod != 3)
 			{
@@ -264,6 +282,9 @@ namespace X64
 					const uint8_t Sib = *P++;
 					Out.bHasSib = true;
 					Out.SibBase = Sib & 0x7;
+					Out.BaseFull = Out.SibBase | (ExtB << 3);
+					Out.IndexFull = ((Sib >> 3) & 0x7) | (ExtX << 3);
+					Out.bHasIndex = Out.IndexFull != 4;
 
 					if (Out.SibBase == 5 && Out.Mod == 0)
 					{
@@ -299,6 +320,21 @@ namespace X64
 		const uint8_t ImmBytes = ImmSize(Imm, bOpSize16, bRexW, bAddr32);
 		const uint8_t* ImmPtr = P;
 		P += ImmBytes;
+
+		Out.ImmBytes = ImmBytes;
+
+		switch (ImmBytes)
+		{
+		case 1: Out.Imm = *reinterpret_cast<const int8_t*>(ImmPtr); break;
+		case 2: Out.Imm = *reinterpret_cast<const int16_t*>(ImmPtr); break;
+		case 3: Out.Imm = *reinterpret_cast<const int16_t*>(ImmPtr); break;
+		case 4: Out.Imm = *reinterpret_cast<const int32_t*>(ImmPtr); break;
+		case 8: Out.Imm = *reinterpret_cast<const int64_t*>(ImmPtr); break;
+		default: break;
+		}
+
+		if (!Info.bModRM)
+			Out.RmFull = (Op & 0x7) | (ExtB << 3);
 
 		const ptrdiff_t Length = P - Code;
 

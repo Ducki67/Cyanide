@@ -311,6 +311,7 @@
   <ItemGroup>
     <ClCompile Include="Engine\Private\OffsetFinder\OffsetFinder.cpp" />
     <ClCompile Include="Cyanide\Check\SdkCheck.cpp" />
+    <ClCompile Include="Cyanide\Fortnite\AutoDetect\Lifter.cpp" />
     <ClCompile Include="Cyanide\Native\NativeFunctions.cpp" />
     <ClCompile Include="Cyanide\Native\X64.cpp" />
     <ClCompile Include="Cyanide\Offsets\GameOffsets.cpp" />
