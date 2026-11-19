@@ -9,6 +9,7 @@
 #include "Wrappers/MemberWrappers.h"
 #include "Managers/MemberManager.h"
 #include "SharedPredefinedMembers.h"
+#include "Cyanide/Native/NativeFunctions.h"
 
 #include "../Settings.h"
 #include <malloc.h>
@@ -631,7 +632,7 @@ R"(	static class UFunction* Func = nullptr;
 	std::string FunctionImplementation = std::format(R"(
 // {}
 // ({})
-{}
+{}{}
 {} {}::{}{}
 {{
 {}
@@ -641,6 +642,7 @@ R"(	static class UFunction* Func = nullptr;
 
 )", UnrealFunc.GetFullName()
 , StringifyFunctionFlags(FuncInfo.FuncFlags)
+, bIsNativeFunc ? NativeFunctions::Comment(UnrealFunc.GetAddress()) : ""
 , bHasParams ? ParamDescriptionCommentString : ""
 , FuncInfo.RetType
 , StructName
