@@ -20,7 +20,6 @@ namespace GameOffsets
 		uint64_t CL = 0;
 	};
 
-	/* GameVersion looks like "5.6.0-41753727+++Fortnite+Release-34.40". */
 	static FParsedVersion ParseVersion(const std::string& GameVersion)
 	{
 		FParsedVersion Out;

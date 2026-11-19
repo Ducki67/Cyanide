@@ -429,6 +429,24 @@ namespace GameOffsets
             Offsets::SpawnActor = Base + 0x2AF7B50;
         }
 
+        if (Offsets::FortniteCL == 41588354)
+        {
+            auto Base = Memcury::PE::GetModuleBase();
+            Offsets::Realloc = Base + 0x65869E8;
+            Offsets::AppendString = Base + 0x203FB94;
+            Offsets::ToString = Base + 0x203FB94;
+            Offsets::ProcessEvent = Base + 0x2080324;
+            Offsets::GObjectsChunked = Base + 0x16D7D6D0;
+            Offsets::GObjectsUnchunked = 0;
+            Offsets::Step = Base + 0x21581B4;
+            Offsets::StepExplicitProperty = Base + 0x27B89E4;
+            Offsets::GetInterfaceAddress = Base + 0x2155AD4;
+            Offsets::StaticFindObject = Base + 0x232218C;
+            Offsets::StaticLoadObject = Base + 0x2F307C0;
+            Offsets::FNameConstructor = Base + 0x203FF40;
+            Offsets::SpawnActor = Base + 0x31A1CB0;
+        }
+
         if (Offsets::FortniteCL == 41753727)
         {
             auto Base = Memcury::PE::GetModuleBase();
@@ -761,6 +779,9 @@ uint64 FindCreateNamedNetDriverLocal()
     if (Offsets::FortniteCL == 41753727)
         return Addr = Memcury::PE::GetModuleBase() + 0x5276880;
 
+    if (Offsets::FortniteCL == 41588354)
+        return Addr = Memcury::PE::GetModuleBase() + 0x4B6ECD8;
+
     // CH5/UE5.5 (31.41): direct prologue pattern for UEngine::CreateNamedNetDriver_Local
     // (Engine, Context, NetDriverName, NetDriverDefinition) -> bool, from the 31.41 dump (fmgnio).
     // This lands right on the function start, so it sidesteps the string-anchored cold-block walk
@@ -984,6 +1005,9 @@ uint64_t FindInitListen()
         if (Offsets::FortniteCL == 41753727)
             return InitListen = Memcury::PE::GetModuleBase() + 0xA7A0790;
 
+        if (Offsets::FortniteCL == 41588354)
+            return InitListen = Memcury::PE::GetModuleBase() + 0x9E44DB4;
+
         if (VersionInfo.EngineVersion >= 5.0)
         {
             InitListen = Memcury::Scanner::FindPattern("4D 8B C8 4C 8B C2 33 D2 FF 90 ? ? ? ? 84 C0 75 ? 80 3D").ScanFor({ 0x4C, 0x8B, 0xDC }, false).Get();
@@ -1041,6 +1065,9 @@ uint64_t FindSetWorld()
 
         if (Offsets::FortniteCL == 41753727)
             return SetWorld = Memcury::PE::GetModuleBase() + 0x3A30DC4;
+
+        if (Offsets::FortniteCL == 41588354)
+            return SetWorld = Memcury::PE::GetModuleBase() + 0x35680B4;
 
         SetWorld = VersionInfo.FortniteVersion <= 13.20 ? Memcury::Scanner::FindStringRef(L"AOnlineBeaconHost::InitHost failed").ScanFor({ 0x48, 0x8B, 0xD0, 0xE8 }, false).RelativeOffset(4).Get() : 0;
 
@@ -1131,6 +1158,9 @@ uint64_t FindTickFlush()
 
         if (Offsets::FortniteCL == 41753727)
             return TickFlush = Memcury::PE::GetModuleBase() + 0x3478F28;
+
+        if (Offsets::FortniteCL == 41588354)
+            return TickFlush = Memcury::PE::GetModuleBase() + 0x337AC68;
 
         TickFlush = VersionInfo.EngineVersion == 4.16 ? Memcury::Scanner::FindPattern("4C 8B DC 55 53 56 57 49 8D AB ? ? ? ? 48 81 EC ? ? ? ? 41 0F 29 7B").Get() : 0;
 
@@ -1277,6 +1307,9 @@ uint64 FindUpdateIrisReplicationViews()
 
         if (Offsets::FortniteCL == 41753727)
             return UpdateIrisReplicationViews = Memcury::PE::GetModuleBase() + 0xA402ADC;
+
+        if (Offsets::FortniteCL == 41588354)
+            return UpdateIrisReplicationViews = Memcury::PE::GetModuleBase() + 0x9AB4FF4;
 
         UpdateIrisReplicationViews = Memcury::Scanner::FindPattern("48 8B C4 48 89 58 ? 48 89 70 ? 48 89 78 ? 55 41 54 41 55 41 56 41 57 48 8D A8 ? ? ? ? 48 81 EC ? ? ? ? 48 8B "
                                                                    "05 ? ? ? ? 48 33 C4 48 89 85 ? ? ? ? 4C 8B F1 E8 ? ? ? ? BB")
@@ -1445,6 +1478,9 @@ uint64_t FindInternalTryActivateAbility()
         if (Offsets::FortniteCL == 41753727)
             return InternalTryActivateAbility = Memcury::PE::GetModuleBase() + 0xB40D60C;
 
+        if (Offsets::FortniteCL == 41588354)
+            return InternalTryActivateAbility = Memcury::PE::GetModuleBase() + 0xAAB36D8;
+
         auto sRef = Memcury::Scanner::FindStringRef(L"InternalTryActivateAbility called with invalid Handle! ASC: %s. AvatarActor: %s", true, 0, VersionInfo.FortniteVersion >= 16).Get();
 
         if (auto ObfOwner = ObfuscatedOwner(sRef))
@@ -1576,6 +1612,9 @@ uint64_t FindKickPlayerVirtual()
     if (Offsets::FortniteCL == 41753727)
         return Memcury::PE::GetModuleBase() + 0x5D2C5CC;
 
+    if (Offsets::FortniteCL == 41588354)
+        return Memcury::PE::GetModuleBase() + 0x57061F4;
+
     auto KickPlayer = Memcury::Scanner::FindPattern("48 8B C4 48 89 58 08 48 89 68 10 48 89 70 18 57 48 83 EC 40 48 8B DA 48 8B E9 48 8D 15 ? ? ? ? 49 8B F0 48 8D 48 D8").Get();
 
     if (!KickPlayer && VersionInfo.FortniteVersion >= 32)
@@ -1646,6 +1685,9 @@ uint64_t FindSendClientAdjustment()
         if (Offsets::FortniteCL == 41753727)
             return SendClientAdjustment = Memcury::PE::GetModuleBase() + 0xA517BCC;
 
+        if (Offsets::FortniteCL == 41588354)
+            return SendClientAdjustment = Memcury::PE::GetModuleBase() + 0x9BC5D60;
+
         if (Offsets::FortniteCL == 38202817)
             return SendClientAdjustment = Memcury::PE::GetModuleBase() + 0x71152EC;
 
@@ -1689,6 +1731,9 @@ uint64_t FindGetPlayerViewPoint()
 
     if (Offsets::FortniteCL == 41753727)
         return Memcury::PE::GetModuleBase() + 0x2D2472C;
+
+    if (Offsets::FortniteCL == 41588354)
+        return Memcury::PE::GetModuleBase() + 0x226B7D4;
 
     uint64 ftspAddr = 0;
 
@@ -1976,6 +2021,9 @@ uint64 FindReset()
 
         if (Offsets::FortniteCL == 41753727)
             return Reset = Memcury::PE::GetModuleBase() + 0xA516EE4;
+
+        if (Offsets::FortniteCL == 41588354)
+            return Reset = Memcury::PE::GetModuleBase() + 0x9BC5078;
 
         Reset = Memcury::Scanner::FindPattern("48 89 5C 24 ? 57 48 83 EC ? 48 8B 91 ? ? ? ? 48 8B F9 48 85 D2 74 ? 48 8B 01").Get();
 

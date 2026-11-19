@@ -6,7 +6,6 @@
 
 namespace FortCrypto
 {
-	/* Decodes a 32-bit reflected field: v = Ror((bNot ? ~v : v) ^ Xor, Ror) + Add. */
 	struct FCipher32
 	{
 		bool bNot = false;
@@ -15,7 +14,6 @@ namespace FortCrypto
 		uint32_t Add = 0x0;
 	};
 
-	/* Decodes a 64-bit reflected field: v = (((bNot ? ~v : v) - Bias) ^ Xor) + Bias. */
 	struct FCipher64
 	{
 		bool bNot = false;
@@ -99,6 +97,42 @@ namespace FortCrypto
 				.FFieldClassId = 0x08, .FFieldClassSuper = 0x10, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x30, .FFieldClassName = 0x38,
 				.PropertyArrayDim = 0x28, .PropertyElementSize = 0x2C, .PropertyOffset = 0x3C, .PropertyFlags = 0x40, .PropertySize = 0x68,
 				.BoolFieldMask = 0x6A, .BoolByteOffset = 0x6B,
+			},
+		},
+		{
+			.Name = "34.30",
+			.BuildString = "++Fortnite+Release-34.30-CL-41588354",
+
+			.GObjects = 0x16D7D6D0,
+			.AppendString = 0x203FB94,
+			.ElementsPerChunk = 0x10000,
+			.FUObjectItemSize = 0x20,
+			.FUObjectItemObject = 0x8,
+			.NumElementsOffset = 0x1C,
+
+			.ObjectIndex = { .Xor = 0xA5A59257u, .Ror = 14 },
+			.NumElements = { .Xor = 0xDEC7D55Bu, .Ror = 14 },
+			.StructSize = { .Xor = 0xE44E583Bu, .Ror = 14 },
+			.PropertyOffset = { .Xor = 0x88C13BF5u, .Ror = 14 },
+			.ElementSize = { .Xor = 0x891470D5u, .Ror = 14 },
+
+			.Chunks = { .bNot = true, .Xor = 0x9EFBD667ull },
+			.ItemObject = { .Xor = 0xFFFFFFFF14618214ull },
+			.FieldPtr = { .Xor = 0xFFFFFFFF783862AAull, .Bias = 0x1 },
+			.FieldClass = { .Xor = 0xFFFFFFFF7D187BCAull },
+			.PropertyFlags = { .bNot = true, .Xor = 0xC90A0A39ull },
+			.CastFlags = { .bNot = true, .Xor = 0x6D17A217ull },
+
+			.Layout =
+			{
+				.UObjectFlags = 0xC, .UObjectName = 0x8, .UObjectOuter = 0x20, .UObjectIndex = 0x18, .UObjectClass = 0x10,
+				.UClassCastFlags = 0x1F8,
+				.UFieldNext = 0x28,
+				.UStructChildrenFallback = 0x68, .UStructSuperFallback = 0x40, .UStructChildProperties = 0x78, .UStructMinAlignment = 0x64, .UStructSize = 0x60,
+				.FFieldClass = 0x18, .FFieldNext = 0x10, .FFieldOwner = 0x08, .FFieldFlags = 0x24, .FFieldName = 0x20,
+				.FFieldClassId = 0x20, .FFieldClassSuper = 0x30, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x10, .FFieldClassName = 0x00,
+				.PropertyArrayDim = 0x28, .PropertyElementSize = 0x2C, .PropertyOffset = 0x3C, .PropertyFlags = 0x30, .PropertySize = 0x68,
+				.BoolFieldMask = 0x68, .BoolByteOffset = 0x6A,
 			},
 		},
 	};
