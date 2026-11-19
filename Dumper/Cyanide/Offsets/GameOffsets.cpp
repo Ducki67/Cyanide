@@ -5,7 +5,7 @@
 
 #include <Windows.h>
 
-#include "Cyanide/GameOffsets.h"
+#include "Cyanide/Offsets/GameOffsets.h"
 #include "Unreal/ObjectArray.h"
 #include "OffsetFinder/Offsets.h"
 

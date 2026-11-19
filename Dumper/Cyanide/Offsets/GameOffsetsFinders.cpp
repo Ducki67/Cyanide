@@ -5,8 +5,8 @@
 #include <string>
 #include <vector>
 
-#include "Cyanide/Memcury.h"
-#include "Cyanide/GameOffsets.h"
+#include "Cyanide/Offsets/Memcury.h"
+#include "Cyanide/Offsets/GameOffsets.h"
 #include "Unreal/ObjectArray.h"
 
 #define BORON_LOG(...) fprintf(stderr, __VA_ARGS__)
