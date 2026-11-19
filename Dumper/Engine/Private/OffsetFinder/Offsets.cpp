@@ -3,7 +3,7 @@
 #include "Utils.h"
 
 #include "OffsetFinder/Offsets.h"
-#include "Unreal/FortCrypto.h"
+#include "Cyanide/Fortnite/FortCrypto.h"
 #include "OffsetFinder/OffsetFinder.h"
 
 #include "Unreal/ObjectArray.h"

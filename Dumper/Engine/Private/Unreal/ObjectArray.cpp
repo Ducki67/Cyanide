@@ -6,7 +6,7 @@
 
 #include "Unreal/ObjectArray.h"
 #include "OffsetFinder/Offsets.h"
-#include "Unreal/FortCrypto.h"
+#include "Cyanide/Fortnite/FortCrypto.h"
 #include "Utils.h"
 
 #include "Platform.h"

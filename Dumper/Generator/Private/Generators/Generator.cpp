@@ -9,7 +9,7 @@
 #include "Utils.h"
 
 #include "Platform.h"
-#include "Unreal/FortCrypto.h"
+#include "Cyanide/Fortnite/FortCrypto.h"
 #include "Json/json.hpp"
 
 #include <fstream>
