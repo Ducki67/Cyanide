@@ -24,7 +24,7 @@ file(GLOB_RECURSE CPP_SOURCES
 
 add_library(${PROJECT_NAME} SHARED ${CPP_SOURCES})
 
-target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_20)
+target_compile_features(${PROJECT_NAME} PRIVATE cxx_std_23)
 
 # Include directories
 target_include_directories(${PROJECT_NAME} PRIVATE
@@ -74,6 +74,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE
 target_compile_definitions(${PROJECT_NAME} PRIVATE
     $<$<CONFIG:Debug>:_DEBUG>
     $<$<CONFIG:Release>:NDEBUG>
+    UNICODE
+    _UNICODE
     _CONSOLE
     WIN32
 )
