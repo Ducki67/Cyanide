@@ -1122,3 +1122,60 @@ FNameEntry NameArray::GetNameEntry(int32 Idx)
 	return ByIndex(GNames, Idx, FNameBlockOffsetBits);
 }
 
+void NameArray::ForEachName(void(*Callback)(const std::wstring& Name, void* Context), void* Context)
+{
+	if (!Settings::Internal::bUseNamePool || !GNames || !FNameEntry::GetStr)
+		return;
+
+	const int32 HeaderOffset = Off::FNameEntry::NamePool::HeaderOffset;
+	const int32 StringOffset = Off::FNameEntry::NamePool::StringOffset;
+	const int64 Stride = NameEntryStride > 0 ? NameEntryStride : 2;
+	const int64 BlockBytes = Stride << FNameBlockOffsetBits;
+	const int32 LastBlock = GetNumChunks();
+	const int64 Cursor = GetByteCursor();
+
+	uint8** Blocks = reinterpret_cast<uint8**>(GNames + 0x10);
+
+	for (int32 Block = 0; Block <= LastBlock; Block++)
+	{
+		uint8* Base = Blocks[Block];
+
+		if (!Base || Platform::IsBadReadPtr(Base))
+			continue;
+
+		const int64 End = Block == LastBlock ? Cursor : BlockBytes;
+		int64 Offset = 0;
+
+		while (Offset + StringOffset + 8 <= End)
+		{
+			uint8* Entry = Base + Offset;
+
+			const uint16 Header = *reinterpret_cast<uint16*>(Entry + HeaderOffset);
+			const int32 Len = Header >> FNameEntry::FNameEntryLengthShiftCount;
+			const bool bWide = Header & FNameEntry::NameWideMask;
+
+			int64 Size = 0;
+
+			if (Len == 0)
+			{
+				const int32 IdOffset = StringOffset + ((StringOffset == 6) * 2);
+
+				if (Header == 0 && *reinterpret_cast<uint64*>(Entry + IdOffset) == 0)
+					break;
+
+				Size = IdOffset + 8;
+			}
+			else
+			{
+				Size = StringOffset + static_cast<int64>(Len) * (bWide ? 2 : 1);
+
+				if (Offset + Size > End)
+					break;
+
+				Callback(FNameEntry(Entry).GetWString(), Context);
+			}
+
+			Offset += (Size + Stride - 1) / Stride * Stride;
+		}
+	}
+}

@@ -10,7 +10,7 @@ if(CMAKE_GENERATOR MATCHES "Ninja")
     message(STATUS "Using Ninja generator - platform specification disabled")
 endif()
 
-project(Dumper-7 LANGUAGES CXX C)
+project(Cyanide LANGUAGES CXX C)
 
 include(${CMAKE_SOURCE_DIR}/cmake/common.cmake)
 

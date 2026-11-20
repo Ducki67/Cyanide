@@ -38,15 +38,14 @@ public:
 			return;
 
 		this->Data = static_cast<wchar_t*>(malloc(sizeof(wchar_t) * NumElementsToReserve));
+		this->Owned = this->Data;
 		this->NumElements = 0;
 		this->MaxElements = NumElementsToReserve;
 	}
 
 	~FFreableString()
 	{
-		/* If we're using FName::ToString the allocation comes from the engine and we can not free it. Just leak those 2048 bytes. */
-		if (Off::InSDK::Name::bIsUsingAppendStringOverToString)
-			FreeArray();
+		FreeArray();
 	}
 
 public:
@@ -58,11 +57,15 @@ public:
 private:
 	inline void FreeArray()
 	{
+		if (this->Owned && this->Data == this->Owned) free(this->Owned);
+		this->Owned = nullptr;
 		this->NumElements = 0;
 		this->MaxElements = 0;
-		if (this->Data) free(this->Data);
 		this->Data = nullptr;
 	}
+
+private:
+	wchar_t* Owned = nullptr;
 };
 
 class FName

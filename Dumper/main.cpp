@@ -1,6 +1,7 @@
 #include <Windows.h>
 #include <iostream>
 #include <chrono>
+#include <format>
 #include <fstream>
 
 #include "Generators/CppGenerator.h"
@@ -12,6 +13,8 @@
 #include "Cyanide/Offsets/GameOffsets.h"
 #include "Cyanide/Check/SdkCheck.h"
 #include "Cyanide/Native/NativeFunctions.h"
+#include "Cyanide/Content/ContentDump.h"
+#include "Cyanide/Logging/Log.h"
 #include "OffsetFinder/Offsets.h"
 
 enum class EFortToastType : uint8
@@ -23,73 +26,177 @@ enum class EFortToastType : uint8
     EFortToastType_MAX                       = 4,
 };
 
-DWORD MainThread(HMODULE Module)
+namespace
 {
-	AllocConsole();
-	FILE* Dummy;
-	freopen_s(&Dummy, "CONIN$", "r", stdin);
-	freopen_s(&Dummy, "CONOUT$", "w", stderr);
-	std::cerr.clear(); // clear internal error flags on cerr after redirect
-	std::cerr << std::boolalpha << std::hex;
-
-	std::cerr << "Initializing [Dumper-7]\n";
-
-	Settings::Config::Load();
-	Settings::Config::DelayDumperStart();
-
-	std::cerr << "Started Generation [Dumper-7]!\n";
-	auto DumpStartTime = std::chrono::high_resolution_clock::now();
-
-	Generator::InitEngineCore();
-
-	if (Off::InSDK::Name::bFailedToResolveNames)
+	struct FCrash
 	{
-		std::cerr << "Aborted before generation. No SDK was written.\n\n";
-		std::cerr << "Press F6 to unload\n\n\n";
+		DWORD Code = 0;
+		void* Address = nullptr;
+		DWORD NumParams = 0;
+		ULONG_PTR Info[2] = {};
+	};
+
+	FCrash LastCrash;
+
+	int CrashFilter(EXCEPTION_POINTERS* Exception)
+	{
+		const EXCEPTION_RECORD* Record = Exception->ExceptionRecord;
+
+		LastCrash.Code = Record->ExceptionCode;
+		LastCrash.Address = Record->ExceptionAddress;
+		LastCrash.NumParams = Record->NumberParameters;
+		LastCrash.Info[0] = Record->NumberParameters > 0 ? Record->ExceptionInformation[0] : 0;
+		LastCrash.Info[1] = Record->NumberParameters > 1 ? Record->ExceptionInformation[1] : 0;
+
+		return EXCEPTION_EXECUTE_HANDLER;
+	}
+
+	bool RunGuarded(void(*Fn)())
+	{
+		__try
+		{
+			Fn();
+			return true;
+		}
+		__except (CrashFilter(GetExceptionInformation()))
+		{
+			return false;
+		}
+	}
+
+	std::string DescribeCrash()
+	{
+		HMODULE Module = nullptr;
+		char ModulePath[MAX_PATH] = "?";
+
+		if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCSTR>(LastCrash.Address), &Module))
+			GetModuleFileNameA(Module, ModulePath, MAX_PATH);
+
+		std::string ModuleName = ModulePath;
+		if (const size_t Slash = ModuleName.find_last_of("\\/"); Slash != std::string::npos)
+			ModuleName = ModuleName.substr(Slash + 1);
+
+		const std::string Where = std::format("{}+0x{:X}", ModuleName, reinterpret_cast<uintptr_t>(LastCrash.Address) - reinterpret_cast<uintptr_t>(Module));
+
+		if (LastCrash.Code == EXCEPTION_ACCESS_VIOLATION && LastCrash.NumParams >= 2)
+		{
+			const char* Kind = LastCrash.Info[0] == 1 ? "writing" : LastCrash.Info[0] == 8 ? "executing" : "reading";
+			return std::format("access violation {} 0x{:X} at {}", Kind, LastCrash.Info[1], Where);
+		}
+
+		if (LastCrash.Code == 0xE06D7363)
+			return "unhandled C++ exception at " + Where;
+
+		return std::format("exception 0x{:08X} at {}", LastCrash.Code, Where);
+	}
+
+	bool RunStep(const char* Name, void(*Fn)())
+	{
+		Log::Step(Name);
+
+		if (RunGuarded(Fn))
+			return true;
+
+		Log::StepFailed("crashed (" + DescribeCrash() + "), step skipped, the game is fine");
+		return false;
+	}
+
+	bool NeedDumperFolder()
+	{
+		if (!Generator::GetDumperFolder().empty())
+			return true;
+
+		Log::StepSkipped("no output folder, the C++ SDK step never created it");
+		return false;
+	}
+
+	[[noreturn]] void Unload(HMODULE Module)
+	{
+		std::cerr << "\nUnloading Cyanide, the game keeps running.\n";
+
+		Log::Shutdown();
+		FreeLibraryAndExitThread(Module, 0);
+	}
+
+	[[noreturn]] void WaitForUnload(HMODULE Module)
+	{
+		std::cerr << "\nPress F6 to unload (the game keeps running)\n\n";
 
 		while (true)
 		{
-			if (GetAsyncKeyState(VK_F6) & 1)
-			{
-				fclose(stderr);
-
-				if (Dummy)
-					fclose(Dummy);
-
-				FreeConsole();
-				FreeLibraryAndExitThread(Module, 0);
-			}
+			if ((GetAsyncKeyState(VK_F6) & 1) || Settings::Config::bShouldAutoUnload || Log::WasConsoleClosed())
+				Unload(Module);
 
 			Sleep(100);
 		}
 	}
+}
 
-	Generator::InitInternal();
+DWORD MainThread(HMODULE Module)
+{
+	Log::Init();
+	std::cerr << std::boolalpha << std::hex;
 
-	FetchGameNameAndVersion();
+	std::cerr << "Initializing [Cyanide]\n";
+
+	Settings::Config::Load();
+	Log::OpenFile(Settings::Generator::SDKGenerationPath, Settings::Config::LogFilePath);
+	Settings::Config::DelayDumperStart();
+
+	Log::BeginSteps(11);
+
+	const bool bEngineOk = RunStep("Engine core", [] { Generator::InitEngineCore(); });
+
+	if (!bEngineOk || Off::InSDK::Name::bFailedToResolveNames)
+	{
+		std::cerr << "[FAIL] Aborted before generation. No SDK was written.\n";
+		Log::EndSteps();
+		WaitForUnload(Module);
+	}
+
+	if (!RunStep("Reflection setup", [] { Generator::InitInternal(); FetchGameNameAndVersion(); }))
+	{
+		std::cerr << "[FAIL] Aborted, the reflection layer did not come up. No SDK was written.\n";
+		Log::EndSteps();
+		WaitForUnload(Module);
+	}
+
+	Log::SetVersion(Settings::Generator::GameVersion);
 
 	std::cerr << "GameName: " << Settings::Generator::GameName << "\n";
-	std::cerr << "GameVersion: " << Settings::Generator::GameVersion << "\n\n";
+	std::cerr << "GameVersion: " << Settings::Generator::GameVersion << "\n";
+	std::cerr << "FolderName: " << (Settings::Generator::GameVersion + '-' + Settings::Generator::GameName) << "\n";
 
-	std::cerr << "FolderName: " << (Settings::Generator::GameVersion + '-' + Settings::Generator::GameName) << "\n\n";
+	RunStep("SDK self-check", [] { SdkCheck::Run(); });
+	RunStep("Native functions", [] { NativeFunctions::Resolve(); });
 
-	SdkCheck::Run();
-	NativeFunctions::Resolve();
+	RunStep("C++ SDK", [] { Generator::Generate<CppGenerator>(); });
+	Log::SetMirrorFolder(Generator::GetDumperFolder());
 
-	Generator::Generate<CppGenerator>();
-	Generator::Generate<MappingGenerator>();
-	Generator::Generate<IDAMappingGenerator>();
-	Generator::Generate<DumpspaceGenerator>();
+	RunStep("Mappings (usmap)", [] { Generator::Generate<MappingGenerator>(); });
+	RunStep("IDA mappings", [] { Generator::Generate<IDAMappingGenerator>(); });
+	RunStep("Dumpspace", [] { Generator::Generate<DumpspaceGenerator>(); });
+	Log::SetMirrorFolder(Generator::GetDumperFolder());
 
-	GameOffsets::Dump(Generator::GetDumperFolder(), Settings::Generator::GameVersion);
-	NativeFunctions::Write(Generator::GetDumperFolder());
-	SdkCheck::Write(Generator::GetDumperFolder());
+	RunStep("Game offsets", [] {
+		if (NeedDumperFolder())
+			GameOffsets::Dump(Generator::GetDumperFolder(), Settings::Generator::GameVersion);
+	});
 
-	auto DumpFinishTime = std::chrono::high_resolution_clock::now();
+	RunStep("Game content", [] {
+		if (NeedDumperFolder())
+			ContentDump::Run(Generator::GetDumperFolder());
+	});
 
-	std::chrono::duration<double, std::milli> DumpTime = DumpFinishTime - DumpStartTime;
+	RunStep("Reports", [] {
+		if (!NeedDumperFolder())
+			return;
 
-	std::cerr << "\n\nGenerating SDK took (" << DumpTime.count() << "ms)\n\n\n";
+		NativeFunctions::Write(Generator::GetDumperFolder());
+		SdkCheck::Write(Generator::GetDumperFolder());
+	});
+
+	Log::EndSteps();
 
 	if (Settings::Debug::bExecuteSDKTestScript)
 	{
@@ -97,28 +204,7 @@ DWORD MainThread(HMODULE Module)
 		CppGenerator::ExecuteSDKCompilationTestScript();
 	}
 
-	std::cerr << "\n\nPress F6 to unload\n\n\n";
-
-	while (true)
-	{
-		if (GetAsyncKeyState(VK_F6) & 1 || Settings::Config::bShouldAutoUnload)
-		{
-			std::cerr << "\nUnloaded [Dumper-7]\n";
-
-			fclose(stderr);
-			if (Dummy) 
-			{
-				fclose(Dummy);
-			}
-			FreeConsole();
-
-			FreeLibraryAndExitThread(Module, 0);
-		}
-
-		Sleep(100);
-	}
-
-	return 0;
+	WaitForUnload(Module);
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved)
@@ -129,6 +215,6 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD reason, LPVOID lpReserved)
 		CreateThread(0, 0, (LPTHREAD_START_ROUTINE)MainThread, hModule, 0, 0);
 		break;
 	}
-	
+
 	return TRUE;
 }

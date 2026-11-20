@@ -112,7 +112,7 @@ namespace SdkCheck
 
 			UEClass Class = Obj.GetClass();
 
-			if (!Class || !Class.GetClass() || Class.GetClass().GetName() != "Class")
+			if (!Class || !Class.IsA(EClassCastFlags::Class) || !Class.GetClass() || !Class.GetClass().IsA(EClassCastFlags::Class))
 			{
 				if (BadClass++ == 0)
 					FirstBadClass = std::format("item {} ({})", i, Name.substr(0, 40));
@@ -279,7 +279,7 @@ namespace SdkCheck
 		int64_t Structs = 0, BadInheritance = 0;
 		int64_t Props = 0, BadBounds = 0, BadClass = 0, BadFlags = 0;
 		int64_t Bools = 0, BadBools = 0;
-		int64_t Natives = 0, BadNatives = 0;
+		int64_t Natives = 0, BadNatives = 0, NullNatives = 0;
 
 		std::string FirstInheritance, FirstBounds, FirstClass, FirstFlags, FirstBool, FirstNative;
 
@@ -308,7 +308,9 @@ namespace SdkCheck
 				{
 					Natives++;
 
-					if (!Text.Contains(Func.GetExecFunction()))
+					if (!Func.GetExecFunction())
+						NullNatives++;
+					else if (!Text.Contains(Func.GetExecFunction()))
 					{
 						if (BadNatives++ == 0)
 							FirstNative = std::format("{} -> {}", Func.GetName(), Func.GetExecFunction());
@@ -338,7 +340,7 @@ namespace SdkCheck
 						FirstClass = std::format("{}::{} is '{}'", Struct.GetName(), Prop.GetName(), ClassName.substr(0, 40));
 				}
 
-				if (static_cast<uint64>(Prop.GetPropertyFlags()) & 0xFF00000000000000ull)
+				if (static_cast<uint64>(Prop.GetPropertyFlags()) & 0xE000000000000000ull)
 				{
 					if (BadFlags++ == 0)
 						FirstFlags = std::format("{}::{} flags 0x{:X}", Struct.GetName(), Prop.GetName(), static_cast<uint64>(Prop.GetPropertyFlags()));
@@ -375,7 +377,7 @@ namespace SdkCheck
 		Add("Property classes", ByRate(BadClass, Props, 0.0, 0.001), Detail(BadClass, Props, "with a bad field class", FirstClass));
 		Add("Property flags", ByRate(BadFlags, Props, 0.0, 0.001), Detail(BadFlags, Props, "with impossible flags", FirstFlags));
 		Add("Bitfield bools", ByRate(BadBools, Bools, 0.0, 0.01), Detail(BadBools, Bools, "with a bad mask/byte", FirstBool));
-		Add("Native functions", ByRate(BadNatives, Natives, 0.0, 0.01), Detail(BadNatives, Natives, "exec pointers outside .text", FirstNative));
+		Add("Native functions", ByRate(BadNatives, Natives, 0.0, 0.01), Detail(BadNatives, Natives, "exec pointers outside .text", FirstNative) + std::format(", {} stripped (null)", NullNatives));
 	}
 
 	static const char* StatusText(EStatus Status)

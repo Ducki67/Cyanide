@@ -144,8 +144,12 @@ bool Generator::SetupDumperFolder()
 
 			std::cerr << "Folder already exists. Backing up to: " << OldFolder.generic_string() << "\n";
 
-			fs::remove_all(OldFolder);
-			fs::rename(DumperFolder, OldFolder);
+			std::error_code Ec;
+			fs::remove_all(OldFolder, Ec);
+			fs::rename(DumperFolder, OldFolder, Ec);
+
+			if (Ec)
+				std::cerr << "Backup failed (" << Ec.message() << "), something has a file open in there. Writing into the existing folder instead.\n";
 		}
 
 		fs::create_directories(DumperFolder);
@@ -181,9 +185,17 @@ bool Generator::SetupFolders(std::string& FolderName, fs::path& OutFolder, std::
 		{
 			fs::path Old = OutFolder.generic_string() + "_OLD";
 
-			fs::remove_all(Old);
+			std::error_code Ec;
+			fs::remove_all(Old, Ec);
+			fs::rename(OutFolder, Old, Ec);
 
-			fs::rename(OutFolder, Old);
+			if (Ec)
+			{
+				OutFolder = DumperFolder / (FolderName + "_" + std::to_string(std::time(nullptr)));
+				OutSubFolder = OutFolder / SubfolderName;
+
+				std::cerr << "Couldn't back up " << FolderName << " (" << Ec.message() << "), writing to " << OutFolder.generic_string() << " instead.\n";
+			}
 		}
 
 		fs::create_directories(OutFolder);

@@ -8,8 +8,9 @@
 #include "Cyanide/Offsets/Memcury.h"
 #include "Cyanide/Offsets/GameOffsets.h"
 #include "Unreal/ObjectArray.h"
+#include "Cyanide/Logging/Log.h"
 
-#define BORON_LOG(...) fprintf(stderr, __VA_ARGS__)
+#define CYANIDE_LOG(...) Log::Printf(__VA_ARGS__)
 
 namespace GameOffsets
 {
@@ -564,7 +565,7 @@ static uint64 ValidateStringOwner(const char* Name, uint64 Found, uint64 StringR
     auto Owner = OwningFunctionStart(StringRef);
     if (!Found || !Owner || Owner == Found)
         return Found;
-    BORON_LOG("[Boron][Init] %s rejected %p (string is in %p)\n", Name, (void*)Found, (void*)Owner);
+    CYANIDE_LOG("[Cyanide] %s rejected %p (string is in %p)\n", Name, (void*)Found, (void*)Owner);
     return 0;
 }
 
@@ -792,11 +793,11 @@ uint64 FindCreateNamedNetDriverLocal()
         Addr = Memcury::Scanner::FindPattern("48 8B C4 48 89 58 ? 48 89 68 ? 48 89 70 ? 44 89 40 ? 57 41 54 41 55 41 56 41 57 48 83 EC ? 48 63 81").Get();
         if (Addr)
         {
-            BORON_LOG("[Boron][Finder] CreateNamedNetDriver_Local (pattern) = 0x%llX (RVA 0x%llX)\n",
+            CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local (pattern) = 0x%llX (RVA 0x%llX)\n",
                    (unsigned long long)Addr, (unsigned long long)(Addr - ImageBase));
             return Addr;
         }
-        BORON_LOG("[Boron][Finder] CreateNamedNetDriver_Local pattern MISS -> trying string anchor\n");
+        CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local pattern MISS -> trying string anchor\n");
     }
 
     // UE5.1+ string refs can go through an .rdata pointer indirection -> bIsInFunc follows it.
@@ -812,20 +813,20 @@ uint64 FindCreateNamedNetDriverLocal()
     {
         auto r1 = Memcury::Scanner::FindStringRef(c, false, 0, true, false).Get();   // indirection
         auto r2 = r1 ? 0 : Memcury::Scanner::FindStringRef(c, false, 0, false, false).Get(); // direct
-        BORON_LOG("[Boron][Finder] CNND strref inFunc=0x%llX direct=0x%llX | %ls\n",
+        CYANIDE_LOG("[Cyanide] CNND strref inFunc=0x%llX direct=0x%llX | %ls\n",
                (unsigned long long)r1, (unsigned long long)r2, c);
         if (r1 || r2) { refAddr = r1 ? r1 : r2; break; }
     }
 
     if (!refAddr)
     {
-        BORON_LOG("[Boron][Finder] CreateNamedNetDriver_Local: NO string ref found by any variant\n");
+        CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local: NO string ref found by any variant\n");
         return Addr = 0;
     }
 
     if (auto ObfOwner = ObfuscatedOwner(refAddr))
     {
-        BORON_LOG("[Boron][Finder] CreateNamedNetDriver_Local (owner) = 0x%llX (RVA 0x%llX)\n",
+        CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local (owner) = 0x%llX (RVA 0x%llX)\n",
                (unsigned long long)ObfOwner, (unsigned long long)(ObfOwner - ImageBase));
         return Addr = ObfOwner;
     }
@@ -874,7 +875,7 @@ uint64 FindCreateNamedNetDriverLocal()
             Addr = 0;
     }
 
-    BORON_LOG("[Boron][Finder] CreateNamedNetDriver_Local: ref=0x%llX jmpBack=0x%llX start=0x%llX\n",
+    CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local: ref=0x%llX jmpBack=0x%llX start=0x%llX\n",
            (unsigned long long)refAddr, (unsigned long long)jmpBack, (unsigned long long)Addr);
     return Addr;
 }
@@ -1918,7 +1919,7 @@ uint64 FindNetModeCheck()
 
         if (Found)
         {
-            BORON_LOG("[Boron][Init] NetModeCheck ambiguous (%p, %p)\n", (void*)Found, (void*)(Ptr + 5));
+            CYANIDE_LOG("[Cyanide] NetModeCheck ambiguous (%p, %p)\n", (void*)Found, (void*)(Ptr + 5));
             return 0;
         }
 
@@ -1969,7 +1970,7 @@ uint64 FindAttemptDeriveFromURL()
         if (Calls[c] > Calls[Best])
             Best = c;
 
-    BORON_LOG("[Boron][Init] AttemptDeriveFromURL = %p (%d calls, %d candidates)\n", (void*)Candidates[Best], Calls[Best], (int)Candidates.size());
+    CYANIDE_LOG("[Cyanide] AttemptDeriveFromURL = %p (%d calls, %d candidates)\n", (void*)Candidates[Best], Calls[Best], (int)Candidates.size());
     return Calls[Best] >= 100 ? Candidates[Best] : 0;
 }
 

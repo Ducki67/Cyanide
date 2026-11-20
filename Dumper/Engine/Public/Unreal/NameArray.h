@@ -79,4 +79,6 @@ public:
 
 	static FNameEntry GetNameEntry(const void* Name);
 	static FNameEntry GetNameEntry(int32 Idx);
+
+	static void ForEachName(void(*Callback)(const std::wstring& Name, void* Context), void* Context);
 };

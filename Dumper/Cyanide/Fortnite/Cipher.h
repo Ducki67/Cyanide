@@ -70,6 +70,37 @@ namespace FortCrypto
 		return Value;
 	}
 
+	inline std::string ToCode(const FCipher& Cipher, int Bits)
+	{
+		const char* Type = Bits == 32 ? "uint32" : "uint64";
+		std::string Out;
+
+		for (const FOp& Op : Cipher.Ops)
+		{
+			const uint64_t Key = Bits == 32 ? (Op.Value & 0xFFFFFFFFull) : Op.Value;
+
+			switch (Op.Kind)
+			{
+			case EOp::None: return Out;
+			case EOp::Not: Out += "\t\tX = ~X;\n"; break;
+			case EOp::Neg: Out += std::format("\t\tX = {}(0) - X;\n", Type); break;
+			case EOp::Xor: Out += std::format("\t\tX ^= {}(0x{:X}ull);\n", Type, Key); break;
+			case EOp::Add: Out += std::format("\t\tX += {}(0x{:X}ull);\n", Type, Key); break;
+			case EOp::Sub: Out += std::format("\t\tX -= {}(0x{:X}ull);\n", Type, Key); break;
+			case EOp::Ror:
+			{
+				const uint64_t Count = Op.Value & (Bits - 1);
+
+				if (Count)
+					Out += std::format("\t\tX = (X >> {}) | (X << {});\n", Count, Bits - Count);
+				break;
+			}
+			}
+		}
+
+		return Out;
+	}
+
 	inline std::string ToString(const FCipher& Cipher)
 	{
 		if (Cipher.IsPlain())

@@ -32,10 +32,10 @@ jobs:
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: Dumper-7_x64-Release
+          name: Cyanide_x64-Release
           path: |
-            .\Dumper\x64\Release\Dumper-7.dll
-            .\Dumper\x64\Release\Dumper-7.pdb
+            .\Dumper\x64\Release\Cyanide.dll
+            .\Dumper\x64\Release\Cyanide.pdb
           if-no-files-found: error
 
   release:
@@ -52,14 +52,14 @@ jobs:
       - name: Download Build Artifacts
         uses: actions/download-artifact@v8
         with:
-          name: Dumper-7_x64-Release
+          name: Cyanide_x64-Release
           path: release-artifacts
 
       - name: Create GitHub Release
         uses: ncipollo/release-action@v1
         with:
           artifacts: |
-            release-artifacts/Dumper-7.dll
-            release-artifacts/Dumper-7.pdb
+            release-artifacts/Cyanide.dll
+            release-artifacts/Cyanide.pdb
           artifactErrorsFailBuild: true
           generateReleaseNotes: true

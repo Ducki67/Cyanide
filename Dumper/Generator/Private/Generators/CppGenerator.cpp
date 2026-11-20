@@ -10,6 +10,7 @@
 #include "Managers/MemberManager.h"
 #include "SharedPredefinedMembers.h"
 #include "Cyanide/Native/NativeFunctions.h"
+#include "Cyanide/Fortnite/FortCrypto.h"
 
 #include "../Settings.h"
 #include <malloc.h>
@@ -2894,7 +2895,7 @@ R"({
 			.CustomComment = "Checks a UObjects' type by TypeFlags",
 			.ReturnType = "bool", .NameWithParams = "IsA(EClassCastFlags TypeFlags)", .Body =
 R"({
-	return (Class->CastFlags & TypeFlags);
+	return (static_cast<EClassCastFlags>(FortCrypto::CastFlags(static_cast<uint64>(Class->CastFlags))) & TypeFlags);
 })",
 			.bIsStatic = false, .bIsConst = true, .bIsBodyInline = false
 		},
@@ -2902,7 +2903,7 @@ R"({
 			.CustomComment = "Checks Class->FunctionFlags for TypeFlags",
 			.ReturnType = "bool", .NameWithParams = "HasTypeFlag(EClassCastFlags TypeFlags)", .Body =
 R"({
-	return (Class->CastFlags & TypeFlags);
+	return (static_cast<EClassCastFlags>(FortCrypto::CastFlags(static_cast<uint64>(Class->CastFlags))) & TypeFlags);
 })",
 			.bIsStatic = false, .bIsConst = true, .bIsBodyInline = false
 		},
@@ -2998,7 +2999,7 @@ R"({
 		if (Clss->GetName() != ClassName)
 			continue;
 			
-		for (UField* Field = Clss->Children; Field; Field = Field->Next)
+		for (UField* Field = FortCrypto::Field(Clss->Children); Field; Field = FortCrypto::Field(Field->Next))
 		{
 			if(Field->HasTypeFlag(EClassCastFlags::Function) && Field->GetName() == FuncName)
 				return static_cast<class UFunction*>(Field);
@@ -3018,7 +3019,7 @@ R"({
 		if (Clss->Name != ClassName)
 			continue;
 
-		for (UField* Field = Clss->Children; Field; Field = Field->Next)
+		for (UField* Field = FortCrypto::Field(Clss->Children); Field; Field = FortCrypto::Field(Field->Next))
 		{
 			if (Field->HasTypeFlag(EClassCastFlags::Function) && Field->Name == FuncName)
 				return static_cast<class UFunction*>(Field);
@@ -3035,7 +3036,7 @@ R"({
 R"({
 	for (const UStruct* Clss = this; Clss; Clss = Clss->SuperStruct)
 	{
-		for (UField* Field = Clss->Children; Field; Field = Field->Next)
+		for (UField* Field = FortCrypto::Field(Clss->Children); Field; Field = FortCrypto::Field(Field->Next))
 		{
 			if (Field->HasTypeFlag(EClassCastFlags::Function) && Field->Name == FuncName)
 				return static_cast<class UFunction*>(Field);
@@ -3995,6 +3996,57 @@ namespace
 	}
 }
 
+static std::string MakeSdkCrypto()
+{
+	using namespace FortCrypto;
+
+	const FBuildProfile* P = FortCrypto::bEnabled ? FortCrypto::Active : nullptr;
+	std::string Out = "namespace FortCrypto\n{\n";
+
+	auto Int = [&](const char* Name, const FCipher* C)
+	{
+		Out += std::format("\tinline int32 {}(uint32 X)\n\t{{\n{}\t\treturn static_cast<int32>(X);\n\t}}\n\n", Name, C ? ToCode(*C, 32) : "");
+	};
+
+	auto Wide = [&](const char* Name, const FCipher* C)
+	{
+		Out += std::format("\tinline uint64 {}(uint64 X)\n\t{{\n{}\t\treturn X;\n\t}}\n\n", Name, C ? ToCode(*C, 64) : "");
+	};
+
+	auto Ptr = [&](const char* Name, const FCipher* C)
+	{
+		Out += std::format("\tinline void* {}(uint64 X)\n\t{{\n\t\tif (!X)\n\t\t\treturn nullptr;\n\n{}\t\treturn reinterpret_cast<void*>(X);\n\t}}\n\n", Name, C ? ToCode(*C, 64) : "");
+	};
+
+	Int("ObjectIndex", P ? &P->ObjectIndex : nullptr);
+	Int("NumElements", P ? &P->NumElements : nullptr);
+	Int("StructSize", P ? &P->StructSize : nullptr);
+	Int("PropertyOffset", P ? &P->PropertyOffset : nullptr);
+	Int("ElementSize", P ? &P->ElementSize : nullptr);
+	Wide("PropertyFlags", P ? &P->PropertyFlags : nullptr);
+	Wide("CastFlags", P ? &P->CastFlags : nullptr);
+	Ptr("Chunks", P ? &P->Chunks : nullptr);
+	Ptr("ItemObject", P ? &P->ItemObject : nullptr);
+	Ptr("FieldPtr", P ? &P->FieldPtr : nullptr);
+	Ptr("FieldClass", P ? &P->FieldClass : nullptr);
+
+	Out += R"(	template<typename T>
+	inline T* Field(T* Stored)
+	{
+		const uint64 X = reinterpret_cast<uint64>(Stored);
+
+		if (!X || (X >= 0x10000 && X <= 0x7FFFFFFFFFFF && !(X & 0x7)))
+			return Stored;
+
+		return static_cast<T*>(FieldPtr(X));
+	}
+}
+
+)";
+
+	return Out;
+}
+
 void CppGenerator::GenerateBasicFiles(StreamType& BasicHpp, StreamType& BasicCpp, StreamType& AssertionsFile)
 {
 	namespace CppSettings = Settings::CppGenerator;
@@ -4219,7 +4271,7 @@ std::string BasicFilesImplUtils::GetObjectName(class UClass* Class)
 
 int32 BasicFilesImplUtils::GetObjectIndex(class UClass* Class)
 {
-	return Class->Index;
+	return FortCrypto::ObjectIndex(Class->Index);
 }
 
 uint64 BasicFilesImplUtils::GetObjFNameAsUInt64(class UClass* Class)
@@ -4413,7 +4465,7 @@ UFunction* GetStaticFunction(UClass* SearchClass, const char* OuterClassName, co
     {
         if (Function)
         {
-            FuncInfoToSet.Index = Function->Index;
+            FuncInfoToSet.Index = FortCrypto::ObjectIndex(Function->Index);
             FuncInfoToSet.Name = Function->Name;
             FuncInfoToSet.OuterName = Function->Outer ? Function->Outer->Name : FName();
         }
@@ -4434,6 +4486,8 @@ UFunction* GetStaticFunction(UClass* SearchClass, const char* OuterClassName, co
     return Function;
 }
 )";
+
+	BasicHpp << MakeSdkCrypto();
 
 	// Start class 'FUObjectItem'
 	PredefinedStruct FUObjectItem = PredefinedStruct{
@@ -4458,7 +4512,67 @@ UFunction* GetStaticFunction(UClass* SearchClass, const char* OuterClassName, co
 
 	std::string DecryptionStrToUse = ObjectArray::DecryptionLambdaStr.empty() ? DefaultDecryption : std::move(ObjectArray::DecryptionLambdaStr);
 //#error Fix this and fix alignof(UObject) == 0x1
-	if (Off::InSDK::ObjArray::ChunkSize <= 0)
+	if (FortCrypto::bEnabled)
+	{
+		const int32 NumOffset = FortCrypto::Active->NumElementsOffset;
+		const int32 ObjectArraySize = (NumOffset + sizeof(uint32) + 7) & ~7;
+
+		PredefinedStruct TUObjectArray = PredefinedStruct{
+			.UniqueName = "TUObjectArray", .Size = ObjectArraySize, .Alignment = alignof(void*), .bUseExplictAlignment = false, .bIsFinal = true, .bIsClass = true, .bIsUnion = false, .Super = nullptr
+		};
+
+		TUObjectArray.Properties =
+		{
+			PredefinedMember {
+				.Comment = "NOT AUTO-GENERATED PROPERTY",
+				.Type = "constexpr int32", .Name = "ElementsPerChunk", .Offset = 0x0, .Size = sizeof(int32), .ArrayDim = 0x1, .Alignment = alignof(int32),
+				.bIsStatic = true, .bIsZeroSizeMember = false, .bIsBitField = false, .BitIndex = 0xFF, .DefaultValue = std::format("0x{:X}", Off::InSDK::ObjArray::ChunkSize)
+			},
+			PredefinedMember {
+				.Comment = "NOT AUTO-GENERATED PROPERTY, encrypted",
+				.Type = "uint64", .Name = "Objects", .Offset = 0x0, .Size = sizeof(uint64), .ArrayDim = 0x1, .Alignment = alignof(uint64),
+				.bIsStatic = false, .bIsZeroSizeMember = false, .bIsBitField = false, .BitIndex = 0xFF
+			},
+			PredefinedMember {
+				.Comment = "NOT AUTO-GENERATED PROPERTY, encrypted",
+				.Type = "uint32", .Name = "NumElements", .Offset = NumOffset, .Size = sizeof(uint32), .ArrayDim = 0x1, .Alignment = alignof(uint32),
+				.bIsStatic = false, .bIsZeroSizeMember = false, .bIsBitField = false, .BitIndex = 0xFF
+			},
+		};
+
+		TUObjectArray.Functions =
+		{
+			PredefinedFunction {
+				.CustomComment = "",
+				.ReturnType = "inline int32", .NameWithParams = "Num()", .Body =
+R"({
+	return FortCrypto::NumElements(NumElements);
+}
+)",				.bIsStatic = false, .bIsConst = true, .bIsBodyInline = true
+			},
+			PredefinedFunction {
+				.CustomComment = "",
+				.ReturnType = "inline class UObject*", .NameWithParams = "GetByIndex(const int32 Index)", .Body =
+R"({
+	if (Index < 0 || Index >= Num())
+		return nullptr;
+
+	FUObjectItem** Chunks = static_cast<FUObjectItem**>(FortCrypto::Chunks(Objects));
+	if (!Chunks) return nullptr;
+
+	FUObjectItem* Chunk = Chunks[Index / ElementsPerChunk];
+	if (!Chunk) return nullptr;
+
+	return static_cast<class UObject*>(FortCrypto::ItemObject(*reinterpret_cast<const uint64*>(&Chunk[Index % ElementsPerChunk].Object)));
+})",
+				.bIsStatic = false, .bIsConst = true, .bIsBodyInline = true
+			},
+		};
+
+		SortMembers(TUObjectArray.Properties);
+		GenerateStruct(&TUObjectArray, BasicHpp, BasicCpp, BasicHpp, AssertionsFile);
+	}
+	else if (Off::InSDK::ObjArray::ChunkSize <= 0)
 	{
 #undef max
 		const auto& ObjectsArrayLayout = Off::FUObjectArray::FixedLayout;
@@ -5639,7 +5753,7 @@ R"({
 			.CustomComment = "",
 			.ReturnType = "bool", .NameWithParams = "operator==(const class UObject* Other)", .Body =
 R"({
-	return ObjectIndex == Other->Index;
+	return ObjectIndex == FortCrypto::ObjectIndex(Other->Index);
 })",
 			.bIsStatic = false, .bIsConst = true, .bIsBodyInline = false
 		},
@@ -5647,7 +5761,7 @@ R"({
 			.CustomComment = "",
 			.ReturnType = "bool", .NameWithParams = "operator!=(const class UObject* Other)", .Body =
 R"({
-	return ObjectIndex != Other->Index;
+	return ObjectIndex != FortCrypto::ObjectIndex(Other->Index);
 })",
 			.bIsStatic = false, .bIsConst = true, .bIsBodyInline = false
 		},

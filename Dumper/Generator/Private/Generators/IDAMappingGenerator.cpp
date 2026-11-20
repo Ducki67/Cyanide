@@ -948,7 +948,11 @@ void IDAMappingGenerator::Generate()
 		{
 			for (int32 EnumIdx : Package.GetEnums())
 			{
-				GenerateSingleEnum(ObjectArray::GetByIndex<UEEnum>(EnumIdx), EnumData, NameData);
+				const UEEnum Enum = ObjectArray::GetByIndex<UEEnum>(EnumIdx);
+				if (!Enum)
+					continue;
+
+				GenerateSingleEnum(Enum, EnumData, NameData);
 				NumEnums++;
 			}
 		}
@@ -959,7 +963,11 @@ void IDAMappingGenerator::Generate()
 
 			Structs.VisitAllNodesWithCallback([&](int32 Index) -> void
 			{
-				GenerateSingleStruct(ObjectArray::GetByIndex<UEStruct>(Index), StructData, NameData);
+				const UEStruct Struct = ObjectArray::GetByIndex<UEStruct>(Index);
+				if (!Struct)
+					return;
+
+				GenerateSingleStruct(Struct, StructData, NameData);
 				NumStructs++;
 			});
 		}
@@ -970,7 +978,11 @@ void IDAMappingGenerator::Generate()
 
 			Classes.VisitAllNodesWithCallback([&](int32 Index) -> void
 			{
-				GenerateSingleStruct(ObjectArray::GetByIndex<UEStruct>(Index), StructData, NameData);
+				const UEStruct Struct = ObjectArray::GetByIndex<UEStruct>(Index);
+				if (!Struct)
+					return;
+
+				GenerateSingleStruct(Struct, StructData, NameData);
 				NumStructs++;
 			});
 		}

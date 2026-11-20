@@ -42,6 +42,11 @@ namespace FortCrypto
 		FCipher CastFlags;
 
 		FLayout Layout;
+
+		int32_t NamePool;
+		int32_t NamePoolBlocks;
+		uint16_t NameHeaderXor;
+		int32_t NameEntryAppend;
 	};
 
 	inline constexpr FBuildProfile Profiles[] =
@@ -117,6 +122,11 @@ namespace FortCrypto
 				.PropertyArrayDim = 0x28, .PropertyElementSize = 0x2C, .PropertyOffset = 0x3C, .PropertyFlags = 0x30, .PropertySize = 0x68,
 				.BoolFieldMask = 0x68, .BoolByteOffset = 0x6A,
 			},
+
+			.NamePool = 0x16FB0000,
+			.NamePoolBlocks = 0x4B50,
+			.NameHeaderXor = 0x200,
+			.NameEntryAppend = 0x20418EC,
 		},
 	};
 }
