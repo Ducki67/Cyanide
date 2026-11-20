@@ -1,2 +1,4 @@
 Dumper/ExternalDependencies/* linguist-vendored
 ExternalDependencies/* linguist-vendored
+Dumper/Utils/Compression/* linguist-vendored
+*.h linguist-language=C++

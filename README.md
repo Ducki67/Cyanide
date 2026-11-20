@@ -1,6 +1,14 @@
 # Cyanide
 
-An SDK dumper for Fortnite, built on [Dumper-7](https://github.com/Encryqed/Dumper-7).
+[![Stars](https://img.shields.io/github/stars/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide/stargazers)
+[![Forks](https://img.shields.io/github/forks/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide/network/members)
+[![Release](https://img.shields.io/github/v/release/Ducki67/Cyanide?style=flat&display_name=tag)](https://github.com/Ducki67/Cyanide/releases)
+[![Downloads](https://img.shields.io/github/downloads/Ducki67/Cyanide/total?style=flat)](https://github.com/Ducki67/Cyanide/releases)
+[![C++](https://img.shields.io/github/languages/top/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide)
+[![Languages](https://img.shields.io/github/languages/count/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide)
+[![Last commit](https://img.shields.io/github/last-commit/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide/commits/main)
+
+SDK Dumper/Generator for FortniteGame (UE4, UE5). This is a fork of the original [Dumper-7](https://github.com/Encryqed/Dumper-7).
 It is injected into the game as a DLL. It reads the game's reflection data and writes a C++ SDK, mappings, offsets and a dump of the game's content.
 
 It also works on the newer encrypted builds, where the object array, names and property fields are obfuscated. Each of those builds has a profile in `Dumper/Cyanide/Fortnite/Profiles.h`. Right now that's 34.30 and 34.40. Other builds go through the normal Dumper-7 finders.
@@ -54,4 +62,3 @@ The DLL ends up at `Dumper/x64/Release/Cyanide.dll`. For CMake, see [docs/UsingC
 ## Credits
 
 - [Encryqed/Dumper-7](https://github.com/Encryqed/Dumper-7), the dumper this is built on
-- [OGFN-Open-sourceing/Fixed-Dumper-7](https://github.com/OGFN-Open-sourceing/Fixed-Dumper-7) for the UE5 Fortnite fixes
