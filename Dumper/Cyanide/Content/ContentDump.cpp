@@ -16,7 +16,6 @@
 #include "Unreal/NameArray.h"
 #include "Unreal/ObjectArray.h"
 #include "Unreal/UnrealObjects.h"
-#include "Json/json.hpp"
 
 namespace ContentDump
 {
@@ -250,7 +249,7 @@ namespace ContentDump
 					break;
 
 				const uint16 Header = Raw ^ Profile->NameHeaderXor;
-				const int32 Len = Header >> 6;
+				const int32 Len = Profile->NameLenShift ? (((Raw >> Profile->NameLenShift) ^ Profile->NameLenXor) & 0x3FF) : (Header >> 6);
 				const bool bWide = Header & 1;
 
 				int64 Size = 10;
@@ -723,24 +722,6 @@ namespace ContentDump
 
 			WriteTable(Out, { { "Name", 64 }, { "Display name", 36 }, { "Rarity", 12 }, { "Class", 40 }, { "Path", 0 } }, Rows);
 		}
-
-		nlohmann::json Json = nlohmann::json::array();
-		for (const FItem& Item : Items)
-		{
-			nlohmann::json Entry = { { "name", Item.Name }, { "category", Item.Category }, { "path", Item.Package }, { "loaded", Item.bLoaded } };
-
-			if (Item.bLoaded)
-			{
-				Entry["class"] = Item.Class;
-				Entry["displayName"] = Item.DisplayName;
-				if (!Item.Rarity.empty())
-					Entry["rarity"] = Item.Rarity;
-			}
-
-			Json.push_back(std::move(Entry));
-		}
-
-		std::ofstream(Folder / "Items.json") << Json.dump(1, '\t');
 	}
 
 	static std::string Num(int32 Value)
@@ -816,76 +797,6 @@ namespace ContentDump
 					Out << N << "\n";
 			}
 		}
-
-		{
-			std::ofstream Out(Folder / "Descriptions.txt");
-			Out << "Playlist descriptions (loaded playlists only)  |  " << Version << "\n\n";
-
-			for (const FPlaylist& P : Playlists)
-			{
-				if (!P.bLoaded || (P.DisplayName.empty() && P.Description.empty()))
-					continue;
-
-				Out << (P.PlaylistName.empty() ? P.Asset : P.PlaylistName);
-				if (!P.DisplayName.empty())
-					Out << "  -  " << P.DisplayName;
-				Out << "\n";
-
-				if (!P.Description.empty())
-					Out << "    " << P.Description << "\n";
-
-				Out << "\n";
-			}
-		}
-
-		nlohmann::json Json = nlohmann::json::array();
-		for (const FPlaylist& P : Playlists)
-		{
-			nlohmann::json Entry = { { "asset", P.Asset }, { "path", P.Package }, { "loaded", P.bLoaded } };
-
-			if (P.bLoaded)
-			{
-				Entry["playlistName"] = P.PlaylistName;
-				Entry["displayName"] = P.DisplayName;
-				Entry["description"] = P.Description;
-				Entry["playlistId"] = P.PlaylistId;
-				Entry["maxPlayers"] = P.MaxPlayers;
-				Entry["maxTeamSize"] = P.MaxTeamSize;
-				Entry["maxTeamCount"] = P.MaxTeamCount;
-				Entry["maxSocialPartySize"] = P.MaxSocialPartySize;
-				Entry["isDefault"] = P.bDefault;
-			}
-
-			Json.push_back(std::move(Entry));
-		}
-
-		std::ofstream(Folder / "Playlists.json") << Json.dump(1, '\t');
-	}
-
-	static void WriteSummary(const fs::path& Folder, const std::string& Version, size_t NumNames, const std::map<std::string, std::pair<size_t, size_t>>& Counts, size_t NumItems, size_t NumItemsLoaded, size_t NumPlaylists, size_t NumPlaylistsLoaded)
-	{
-		std::ofstream Out(Folder / "Summary.txt");
-
-		Out << "Game content  |  " << Version << "\n";
-		Out << "Read from " << NumNames << " names in the name table plus the objects loaded in memory.\n";
-		Out << "Dump in a match instead of the lobby to get more of them loaded (display names, rarity, playlist stats).\n\n";
-
-		std::vector<std::vector<std::string>> Rows;
-
-		for (const char* Category : CategoryOrder)
-		{
-			const auto It = Counts.find(Category);
-			if (It == Counts.end())
-				continue;
-
-			Rows.push_back({ CategoryTitle(Category), std::to_string(It->second.first), std::to_string(It->second.second), std::string("Items/") + Category + ".txt" });
-		}
-
-		Rows.push_back({ "", "", "", "" });
-		Rows.push_back({ "All items", std::to_string(NumItems), std::to_string(NumItemsLoaded), "Items/Items.json" });
-		Rows.push_back({ "Playlists", std::to_string(NumPlaylists), std::to_string(NumPlaylistsLoaded), "Playlists/Playlists.txt" });
-
-		WriteTable(Out, { { "Category", 40 }, { "Total", 8 }, { "Loaded", 8 }, { "File", 0 } }, Rows);
 	}
 
 	void Run(const fs::path& DumperFolder)
@@ -914,7 +825,6 @@ namespace ContentDump
 		std::map<std::string, std::pair<size_t, size_t>> Counts;
 		WriteItemFiles(Content / "Items", Items, Version, Counts);
 		WritePlaylistFiles(Content / "Playlists", Playlists, Hits.PlaylistNames, Version, NumPlaylistsLoaded);
-		WriteSummary(Content, Version, Hits.NumNames, Counts, Items.size(), NumItemsLoaded, Playlists.size(), NumPlaylistsLoaded);
 
 		std::cerr << "Items: " << Items.size() << " (" << NumItemsLoaded << " loaded) in " << Counts.size() << " categories\n";
 		std::cerr << "Playlists: " << Playlists.size() << " (" << NumPlaylistsLoaded << " loaded)\n";

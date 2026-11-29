@@ -1,4 +1,5 @@
 #include <Windows.h>
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -7,6 +8,7 @@
 
 #include "Cyanide/Offsets/Memcury.h"
 #include "Cyanide/Offsets/GameOffsets.h"
+#include "Cyanide/Offsets/KnownBuilds.h"
 #include "Unreal/ObjectArray.h"
 #include "Cyanide/Logging/Log.h"
 
@@ -394,6 +396,24 @@ namespace GameOffsets
                 Offsets::SpawnActor = sRef.ScanFor({ 0x4C, 0x8B, 0xDC }, false, 0, 1, 3000).Get();
         }
 
+        if (Offsets::FortniteCL == 38324112)
+        {
+            auto Base = Memcury::PE::GetModuleBase();
+            Offsets::Realloc = Base + 0x535C3DC;
+            Offsets::AppendString = Base + 0x15D6C4C;
+            Offsets::ToString = Base + 0x15D6C4C;
+            Offsets::ProcessEvent = Base + 0x1870C8C;
+            Offsets::GObjectsChunked = Base + 0x136F9E40;
+            Offsets::GObjectsUnchunked = 0;
+            Offsets::Step = Base + 0x1A023B8;
+            Offsets::StepExplicitProperty = Base + 0x18CB344;
+            Offsets::GetInterfaceAddress = Base + 0x1788D50;
+            Offsets::StaticFindObject = Base + 0x17FEE00;
+            Offsets::StaticLoadObject = Base + 0x1AA1F70;
+            Offsets::FNameConstructor = Base + 0x15D7238;
+            Offsets::SpawnActor = Base + 0x1F8A940;
+        }
+
         if (Offsets::FortniteCL == 38202817)
         {
             auto Base = Memcury::PE::GetModuleBase();
@@ -560,6 +580,102 @@ static uint64 OwningFunctionStart(uint64 Address)
     return Entry ? ImageBase + Entry->BeginAddress : 0;
 }
 
+static std::vector<uint64> FindCallers(uint64 Target, size_t MaxResults = 32)
+{
+    std::vector<uint64> Out;
+
+    auto Text = Memcury::PE::Section::GetSection(".text");
+    const uint8_t* TBegin = reinterpret_cast<const uint8_t*>(Text.GetSectionStart().Get());
+    const size_t TSize = Text.GetSectionSize();
+
+    for (size_t i = 0; i + 5 <= TSize && Out.size() < MaxResults; i++)
+    {
+        if (TBegin[i] != 0xE8 && TBegin[i] != 0xE9)
+            continue;
+
+        const uint64 Dest = reinterpret_cast<uint64>(TBegin + i + 5) + *reinterpret_cast<const int32_t*>(TBegin + i + 1);
+        if (Dest != Target)
+            continue;
+
+        const uint64 Func = OwningFunctionStart(reinterpret_cast<uint64>(TBegin + i));
+        if (Func && Func != Target && std::find(Out.begin(), Out.end(), Func) == Out.end())
+            Out.push_back(Func);
+    }
+
+    return Out;
+}
+
+static std::vector<uint64> FindLogStringFunctions(const wchar_t* Needle, size_t MaxResults = 8)
+{
+    std::vector<uint64> Out;
+
+    auto Text = Memcury::PE::Section::GetSection(".text");
+    auto RData = Memcury::PE::Section::GetSection(".rdata");
+
+    const uint8_t* RBegin = reinterpret_cast<const uint8_t*>(RData.GetSectionStart().Get());
+    const size_t RSize = RData.GetSectionSize();
+    const uint8_t* TBegin = reinterpret_cast<const uint8_t*>(Text.GetSectionStart().Get());
+    const size_t TSize = Text.GetSectionSize();
+
+    const size_t NeedleBytes = wcslen(Needle) * sizeof(wchar_t);
+    if (!NeedleBytes || RSize < NeedleBytes + 2 || TSize < 8)
+        return Out;
+
+    std::vector<uint64> Strings;
+    for (size_t i = 0; i + NeedleBytes <= RSize; i += 2)
+    {
+        if (memcmp(RBegin + i, Needle, NeedleBytes) != 0)
+            continue;
+
+        size_t Start = i;
+        while (Start >= 2 && (RBegin[Start - 2] || RBegin[Start - 1]))
+            Start -= 2;
+
+        Strings.push_back(reinterpret_cast<uint64>(RBegin + Start));
+    }
+
+    if (Strings.empty())
+        return Out;
+
+    std::vector<uint64> Records;
+    for (size_t i = 0; i + 8 <= RSize; i += 8)
+    {
+        const uint64 Value = *reinterpret_cast<const uint64*>(RBegin + i);
+
+        for (uint64 S : Strings)
+        {
+            if (Value != S)
+                continue;
+
+            for (uint64 Back = 0; Back <= 0x48; Back += 8)
+                Records.push_back(reinterpret_cast<uint64>(RBegin + i) - Back);
+        }
+    }
+
+    for (uint64 S : Strings)
+        Records.push_back(S);
+
+    std::sort(Records.begin(), Records.end());
+
+    for (size_t i = 0; i + 7 <= TSize && Out.size() < MaxResults; i++)
+    {
+        if ((TBegin[i] != 0x48 && TBegin[i] != 0x4C) || TBegin[i + 1] != 0x8D || (TBegin[i + 2] & 0xC7) != 0x05)
+            continue;
+
+        const uint64 Target = reinterpret_cast<uint64>(TBegin + i + 7) + *reinterpret_cast<const int32_t*>(TBegin + i + 3);
+
+        if (!std::binary_search(Records.begin(), Records.end(), Target))
+            continue;
+
+        const uint64 Func = OwningFunctionStart(reinterpret_cast<uint64>(TBegin + i));
+
+        if (Func && std::find(Out.begin(), Out.end(), Func) == Out.end())
+            Out.push_back(Func);
+    }
+
+    return Out;
+}
+
 static uint64 ValidateStringOwner(const char* Name, uint64 Found, uint64 StringRef)
 {
     auto Owner = OwningFunctionStart(StringRef);
@@ -572,6 +688,9 @@ static uint64 ValidateStringOwner(const char* Name, uint64 Found, uint64 StringR
 uint64_t FindGIsClient()
 {
     static uintptr_t GIsClient = 0;
+
+    if (Offsets::FortniteCL == 38324112)
+        return GIsClient = Memcury::PE::GetModuleBase() + 0x135956C9;
     static bool bInitialized = false;
 
     if (!bInitialized)
@@ -632,6 +751,9 @@ uint64_t FindGIsClient()
 uint64_t FindGIsServer()
 {
     static uintptr_t GIsServer = 0;
+
+    if (Offsets::FortniteCL == 38324112)
+        return GIsServer = Memcury::PE::GetModuleBase() + 0x13595659;
     static bool bInitialized = false;
 
     if (!bInitialized)
@@ -727,6 +849,10 @@ uint64_t FindGetNetMode()
             }
 
             GetNetMode = Memcury::Scanner(GetNetMode).RelativeOffset(1).Get();
+
+            auto Base = Memcury::PE::GetModuleBase();
+            if (GetNetMode < Base || GetNetMode >= Base + Memcury::PE::GetNTHeaders()->OptionalHeader.SizeOfImage)
+                GetNetMode = 0;
         }
     }
 
@@ -780,6 +906,9 @@ uint64 FindCreateNamedNetDriverLocal()
     if (Offsets::FortniteCL == 41753727)
         return Addr = Memcury::PE::GetModuleBase() + 0x5276880;
 
+    if (Offsets::FortniteCL == 38324112)
+        return Addr = Memcury::PE::GetModuleBase() + 0x33AA438;
+
     if (Offsets::FortniteCL == 41588354)
         return Addr = Memcury::PE::GetModuleBase() + 0x4B6ECD8;
 
@@ -820,6 +949,13 @@ uint64 FindCreateNamedNetDriverLocal()
 
     if (!refAddr)
     {
+        const auto Owners = FindLogStringFunctions(L"CreateNamedNetDriver failed to create driver %s from definition %s");
+        if (Owners.size() == 1)
+        {
+            CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local (log record) = RVA 0x%llX\n", Owners[0] - Memcury::PE::GetModuleBase());
+            return Addr = Owners[0];
+        }
+
         CYANIDE_LOG("[Cyanide] CreateNamedNetDriver_Local: NO string ref found by any variant\n");
         return Addr = 0;
     }
@@ -1006,6 +1142,9 @@ uint64_t FindInitListen()
         if (Offsets::FortniteCL == 41753727)
             return InitListen = Memcury::PE::GetModuleBase() + 0xA7A0790;
 
+        if (Offsets::FortniteCL == 38324112)
+            return InitListen = Memcury::PE::GetModuleBase() + 0x74EDD1C;
+
         if (Offsets::FortniteCL == 41588354)
             return InitListen = Memcury::PE::GetModuleBase() + 0x9E44DB4;
 
@@ -1066,6 +1205,9 @@ uint64_t FindSetWorld()
 
         if (Offsets::FortniteCL == 41753727)
             return SetWorld = Memcury::PE::GetModuleBase() + 0x3A30DC4;
+
+        if (Offsets::FortniteCL == 38324112)
+            return SetWorld = Memcury::PE::GetModuleBase() + 0x19C85F8;
 
         if (Offsets::FortniteCL == 41588354)
             return SetWorld = Memcury::PE::GetModuleBase() + 0x35680B4;
@@ -1479,6 +1621,9 @@ uint64_t FindInternalTryActivateAbility()
         if (Offsets::FortniteCL == 41753727)
             return InternalTryActivateAbility = Memcury::PE::GetModuleBase() + 0xB40D60C;
 
+        if (Offsets::FortniteCL == 38324112)
+            return InternalTryActivateAbility = Memcury::PE::GetModuleBase() + 0x805BA30;
+
         if (Offsets::FortniteCL == 41588354)
             return InternalTryActivateAbility = Memcury::PE::GetModuleBase() + 0xAAB36D8;
 
@@ -1613,6 +1758,9 @@ uint64_t FindKickPlayerVirtual()
     if (Offsets::FortniteCL == 41753727)
         return Memcury::PE::GetModuleBase() + 0x5D2C5CC;
 
+    if (Offsets::FortniteCL == 38324112)
+        return Memcury::PE::GetModuleBase() + 0x23CB304;
+
     if (Offsets::FortniteCL == 41588354)
         return Memcury::PE::GetModuleBase() + 0x57061F4;
 
@@ -1686,6 +1834,9 @@ uint64_t FindSendClientAdjustment()
         if (Offsets::FortniteCL == 41753727)
             return SendClientAdjustment = Memcury::PE::GetModuleBase() + 0xA517BCC;
 
+        if (Offsets::FortniteCL == 38324112)
+            return SendClientAdjustment = Memcury::PE::GetModuleBase() + 0x72BFCCC;
+
         if (Offsets::FortniteCL == 41588354)
             return SendClientAdjustment = Memcury::PE::GetModuleBase() + 0x9BC5D60;
 
@@ -1732,6 +1883,9 @@ uint64_t FindGetPlayerViewPoint()
 
     if (Offsets::FortniteCL == 41753727)
         return Memcury::PE::GetModuleBase() + 0x2D2472C;
+
+    if (Offsets::FortniteCL == 38324112)
+        return Memcury::PE::GetModuleBase() + 0x1958B18;
 
     if (Offsets::FortniteCL == 41588354)
         return Memcury::PE::GetModuleBase() + 0x226B7D4;
@@ -2023,6 +2177,9 @@ uint64 FindReset()
         if (Offsets::FortniteCL == 41753727)
             return Reset = Memcury::PE::GetModuleBase() + 0xA516EE4;
 
+        if (Offsets::FortniteCL == 38324112)
+            return Reset = Memcury::PE::GetModuleBase() + 0x72BF388;
+
         if (Offsets::FortniteCL == 41588354)
             return Reset = Memcury::PE::GetModuleBase() + 0x9BC5078;
 
@@ -2130,6 +2287,19 @@ uint64 FindReset()
         {
             const uint64 Value = Guarded(Entry.Fn);
             Results.push_back({ "Game", Entry.Name, Value > Base ? Value - Base : 0, true });
+        }
+
+        for (const KnownBuilds::FEntry& Known : KnownBuilds::Entries)
+        {
+            if (Known.CL != CL || !Known.Rva)
+                continue;
+
+            auto It = std::find_if(Results.begin(), Results.end(), [&](const FResult& R) { return !strcmp(R.Name, Known.Name); });
+
+            if (It == Results.end())
+                Results.push_back({ "Known", Known.Name, Known.Rva, true });
+            else if (!It->Rva || (Known.Source == 2 && It->Rva != Known.Rva))
+                *It = { "Known", Known.Name, Known.Rva, true };
         }
 
         return Results;

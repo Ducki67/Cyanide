@@ -323,6 +323,70 @@ namespace NativeFunctions
 		std::cerr << std::format("Native functions: {} resolved ({} direct, {} virtual, {} inlined into exec), {} class vtables\n\n", Entries.size(), Direct, Virtual, Inlined, Vtables.size());
 	}
 
+	static uintptr_t ReadSlot(uintptr_t Vft, int32_t Offset)
+	{
+		__try
+		{
+			const uintptr_t Target = *reinterpret_cast<const uintptr_t*>(Vft + Offset);
+			return InText(Target) ? Target : 0;
+		}
+		__except (EXCEPTION_EXECUTE_HANDLER)
+		{
+			return 0;
+		}
+	}
+
+	static std::string StripPrefix(const std::string& Class)
+	{
+		if (Class.size() > 2 && (Class[0] == 'A' || Class[0] == 'U') && isupper(static_cast<unsigned char>(Class[1])))
+			return Class.substr(1);
+
+		return Class;
+	}
+
+	const FInfo* Find(const std::string& Class, const std::string& Function)
+	{
+		const std::string Plain = StripPrefix(Class);
+
+		for (const FEntry& Entry : Entries)
+		{
+			if (Entry.Info.Function == Function && StripPrefix(Entry.Info.Class) == Plain)
+				return &Entry.Info;
+		}
+
+		return nullptr;
+	}
+
+	uintptr_t ClassVtable(const std::string& Class)
+	{
+		UEClass Found = ObjectArray::FindClassFast(StripPrefix(Class));
+
+		if (!Found)
+			return 0;
+
+		UEObject Default = Found.GetDefaultObject();
+
+		if (!Default)
+			return 0;
+
+		const uintptr_t Vft = reinterpret_cast<uintptr_t>(Default.GetVft());
+
+		return Vft >= ImageBase && Vft < ImageEnd ? Vft : 0;
+	}
+
+	uintptr_t ImplOn(const FInfo& Info, const std::string& Class)
+	{
+		if (Info.Kind == EKind::Direct)
+			return Info.Impl;
+
+		if (Info.Kind != EKind::Virtual || Info.VtableOffset < 0)
+			return 0;
+
+		const uintptr_t Vft = ClassVtable(Class.empty() ? Info.Class : Class);
+
+		return Vft ? ReadSlot(Vft, Info.VtableOffset) : 0;
+	}
+
 	std::string Comment(const void* UFunction)
 	{
 		auto It = ByFunction.find(UFunction);

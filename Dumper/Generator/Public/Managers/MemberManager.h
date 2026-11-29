@@ -242,7 +242,7 @@ public:
 		/* Initialize member-name collisions  */
 		for (auto Obj : ObjectArray())
 		{
-			if (!Obj.IsA(EClassCastFlags::Struct))
+			if (!Obj || !Obj.IsA(EClassCastFlags::Struct))
 				continue;
 
 			AddStructToNameContainer(Obj.Cast<UEStruct>());

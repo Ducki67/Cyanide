@@ -17,6 +17,8 @@
 #include "Cyanide/Logging/Log.h"
 #include "OffsetFinder/Offsets.h"
 
+extern "C" IMAGE_DOS_HEADER __ImageBase;
+
 enum class EFortToastType : uint8
 {
     Default                                  = 0,
@@ -34,6 +36,8 @@ namespace
 		void* Address = nullptr;
 		DWORD NumParams = 0;
 		ULONG_PTR Info[2] = {};
+		DWORD64 Frames[16] = {};
+		int NumFrames = 0;
 	};
 
 	FCrash LastCrash;
@@ -41,6 +45,26 @@ namespace
 	int CrashFilter(EXCEPTION_POINTERS* Exception)
 	{
 		const EXCEPTION_RECORD* Record = Exception->ExceptionRecord;
+
+		CONTEXT Context = *Exception->ContextRecord;
+		LastCrash.NumFrames = 0;
+		while (LastCrash.NumFrames < 16 && Context.Rip)
+		{
+			LastCrash.Frames[LastCrash.NumFrames++] = Context.Rip;
+
+			DWORD64 ImageBase = 0;
+			RUNTIME_FUNCTION* Function = RtlLookupFunctionEntry(Context.Rip, &ImageBase, nullptr);
+			if (!Function)
+			{
+				Context.Rip = *reinterpret_cast<DWORD64*>(Context.Rsp);
+				Context.Rsp += 8;
+				continue;
+			}
+
+			void* HandlerData = nullptr;
+			DWORD64 EstablisherFrame = 0;
+			RtlVirtualUnwind(UNW_FLAG_NHANDLER, ImageBase, Context.Rip, Function, &Context, &HandlerData, &EstablisherFrame, nullptr);
+		}
 
 		LastCrash.Code = Record->ExceptionCode;
 		LastCrash.Address = Record->ExceptionAddress;
@@ -76,7 +100,21 @@ namespace
 		if (const size_t Slash = ModuleName.find_last_of("\\/"); Slash != std::string::npos)
 			ModuleName = ModuleName.substr(Slash + 1);
 
-		const std::string Where = std::format("{}+0x{:X}", ModuleName, reinterpret_cast<uintptr_t>(LastCrash.Address) - reinterpret_cast<uintptr_t>(Module));
+		std::string Where = std::format("{}+0x{:X}", ModuleName, reinterpret_cast<uintptr_t>(LastCrash.Address) - reinterpret_cast<uintptr_t>(Module));
+
+		const uintptr_t Self = reinterpret_cast<uintptr_t>(&__ImageBase);
+		std::string Stack;
+		for (int i = 0; i < LastCrash.NumFrames; i++)
+		{
+			HMODULE FrameModule = nullptr;
+			if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCSTR>(LastCrash.Frames[i]), &FrameModule))
+				continue;
+
+			const uintptr_t Base = reinterpret_cast<uintptr_t>(FrameModule);
+			Stack += std::format(" {}+0x{:X}", Base == Self ? "Cyanide" : "Game", LastCrash.Frames[i] - Base);
+		}
+		if (!Stack.empty())
+			Where += ", stack" + Stack;
 
 		if (LastCrash.Code == EXCEPTION_ACCESS_VIOLATION && LastCrash.NumParams >= 2)
 		{

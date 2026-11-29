@@ -26,6 +26,12 @@ namespace NativeFunctions
 
 	void Resolve();
 
+	const FInfo* Find(const std::string& Class, const std::string& Function);
+
+	uintptr_t ClassVtable(const std::string& Class);
+
+	uintptr_t ImplOn(const FInfo& Info, const std::string& Class);
+
 	std::string Comment(const void* UFunction);
 
 	void Write(const std::filesystem::path& DumperFolder);

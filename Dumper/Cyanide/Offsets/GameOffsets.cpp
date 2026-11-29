@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <format>
 #include <fstream>
 #include <iostream>
@@ -6,6 +7,7 @@
 #include <Windows.h>
 
 #include "Cyanide/Offsets/GameOffsets.h"
+#include "Cyanide/Native/NativeFunctions.h"
 #include "Unreal/ObjectArray.h"
 #include "OffsetFinder/Offsets.h"
 
@@ -134,6 +136,138 @@ namespace GameOffsets
 		return Out + "\t\t}\n";
 	}
 
+	struct FNativeTarget
+	{
+		const char* Owner;
+		const char* Function;
+	};
+
+	static const FNativeTarget NativeTargets[] =
+	{
+		{ "FortGameModeAthena", "ReadyToStartMatch" },
+		{ "FortGameModeAthena", "SpawnDefaultPawnFor" },
+		{ "FortGameModeAthena", "SpawnDefaultPawnAtTransform" },
+		{ "FortGameModeAthena", "HandleStartingNewPlayer" },
+		{ "FortGameModeAthena", "ChoosePlayerStart" },
+		{ "FortGameModeAthena", "PlayerCanRestart" },
+		{ "FortGameModeAthena", "OnAircraftEnteredDropZone" },
+		{ "FortGameModeAthena", "OnAircraftExitedDropZone" },
+
+		{ "FortPlayerControllerAthena", "ServerAcknowledgePossession" },
+		{ "FortPlayerControllerAthena", "ServerAttemptAircraftJump" },
+		{ "FortPlayerControllerAthena", "ServerExecuteInventoryItem" },
+		{ "FortPlayerControllerAthena", "ServerCreateBuildingActor" },
+		{ "FortPlayerControllerAthena", "ServerBeginEditingBuildingActor" },
+		{ "FortPlayerControllerAthena", "ServerEditBuildingActor" },
+		{ "FortPlayerControllerAthena", "ServerEndEditingBuildingActor" },
+		{ "FortPlayerControllerAthena", "ServerRepairBuildingActor" },
+		{ "FortPlayerControllerAthena", "ServerAttemptInventoryDrop" },
+		{ "FortPlayerControllerAthena", "ServerPlayEmoteItem" },
+		{ "FortPlayerControllerAthena", "ServerReturnToMainMenu" },
+		{ "FortPlayerControllerAthena", "ServerCheat" },
+		{ "FortPlayerControllerAthena", "ServerLoadingScreenDropped" },
+		{ "FortPlayerControllerAthena", "ServerReadyToStartMatch" },
+		{ "FortPlayerControllerAthena", "ServerClientIsReadyToRespawn" },
+		{ "FortPlayerControllerAthena", "ServerGiveCreativeItem" },
+		{ "FortPlayerControllerAthena", "ServerTeleportToPlaygroundLobbyIsland" },
+		{ "FortPlayerControllerAthena", "ServerSetMultiProductCosmeticLoadout" },
+		{ "FortControllerComponent_Aircraft", "ServerAttemptAircraftJump" },
+
+		{ "FortPlayerPawnAthena", "ServerHandlePickup" },
+		{ "FortPlayerPawnAthena", "ServerHandlePickupInfo" },
+		{ "FortPlayerPawnAthena", "ServerHandlePickupWithSwap" },
+		{ "FortPlayerPawnAthena", "ServerReviveFromDBNO" },
+		{ "FortPlayerPawnAthena", "ServerOnExitVehicle" },
+		{ "FortPlayerPawnAthena", "ServerSendZiplineState" },
+		{ "FortPlayerPawnAthena", "ServerPlayEmoteItem" },
+		{ "FortInventoryServiceComponent", "ServerHandlePickup" },
+		{ "FortPlayerStateAthena", "ServerSetInAircraft" },
+
+		{ "FortAbilitySystemComponentAthena", "ServerTryActivateAbility" },
+		{ "FortAbilitySystemComponentAthena", "ServerTryActivateAbilityWithEventData" },
+		{ "FortAbilitySystemComponentAthena", "ServerEndAbility" },
+		{ "FortAbilitySystemComponentAthena", "ServerCancelAbility" },
+		{ "FortAbilitySystemComponentAthena", "ServerAbilityRPCBatch" },
+		{ "FortAbilitySystemComponentAthena", "ClientActivateAbilitySucceed" },
+		{ "FortAbilitySystemComponentAthena", "K2_GiveAbility" },
+		{ "FortAbilitySystemComponentAthena", "K2_GiveAbilityAndActivateOnce" },
+		{ "FortAbilitySystemComponentAthena", "BP_ApplyGameplayEffectToSelf" },
+
+		{ "FortKismetLibrary", "K2_GiveItemToPlayer" },
+		{ "FortKismetLibrary", "K2_RemoveItemFromPlayer" },
+		{ "FortKismetLibrary", "K2_SpawnPickupInWorld" },
+		{ "FortKismetLibrary", "K2_SpawnPickupInWorldWithLootTier" },
+		{ "FortKismetLibrary", "SpawnItemVariantPickupInWorld" },
+		{ "FortKismetLibrary", "PickLootDrops" },
+		{ "FortKismetLibrary", "GiveItemToInventoryOwner" },
+		{ "FortKismetLibrary", "K2_GetResourceItemDefinition" },
+		{ "FortKismetLibrary", "OpenActor" },
+
+		{ "BuildingContainer", "SpawnLoot" },
+		{ "BuildingContainer", "BounceContainer" },
+		{ "FortAthenaSupplyDrop", "SpawnPickup" },
+		{ "FortAthenaSupplyDrop", "SpawnGameModePickup" },
+		{ "FortSafeZoneIndicator", "OnSafeZoneStateChange" },
+		{ "FortGameStateAthena", "OnRep_GamePhase" },
+		{ "FortGameStateAthena", "OnRep_CurrentPlaylistInfo" },
+		{ "FortPlayerStateAthena", "OnRep_SquadId" },
+
+		{ "GameplayStatics", "BeginDeferredActorSpawnFromClass" },
+		{ "GameplayStatics", "FinishSpawningActor" },
+		{ "GameplayStatics", "SpawnObject" },
+		{ "KismetSystemLibrary", "ExecuteConsoleCommand" },
+	};
+
+	struct FNativeResult
+	{
+		std::string Owner;
+		std::string Function;
+		uint64_t Exec = 0;
+		uint64_t Impl = 0;
+		int32_t VtableIndex = -1;
+	};
+
+	static const NativeFunctions::FInfo* FindOnHierarchy(const char* Owner, const char* Function)
+	{
+		for (UEClass Class = ObjectArray::FindClassFast(Owner); Class; Class = Class.GetSuper().Cast<UEClass>())
+		{
+			if (const NativeFunctions::FInfo* Info = NativeFunctions::Find(Class.GetCppName(), Function))
+				return Info;
+		}
+
+		return nullptr;
+	}
+
+	static std::vector<FNativeResult> FindNatives(uint64_t Base)
+	{
+		std::vector<FNativeResult> Out;
+
+		for (const FNativeTarget& Target : NativeTargets)
+		{
+			const NativeFunctions::FInfo* Info = FindOnHierarchy(Target.Owner, Target.Function);
+
+			if (!Info)
+				continue;
+
+			FNativeResult R;
+			R.Owner = Target.Owner;
+			R.Function = Target.Function;
+			R.Exec = Info->Exec > Base ? Info->Exec - Base : 0;
+
+			const uintptr_t Impl = NativeFunctions::ImplOn(*Info, Target.Owner);
+			R.Impl = Impl > Base ? Impl - Base : 0;
+
+			if (Info->Kind == NativeFunctions::EKind::Virtual)
+				R.VtableIndex = Info->VtableOffset / 8;
+
+			Out.push_back(std::move(R));
+		}
+
+		std::stable_sort(Out.begin(), Out.end(), [](const FNativeResult& A, const FNativeResult& B) { return A.Owner < B.Owner; });
+
+		return Out;
+	}
+
 	void Dump(const std::filesystem::path& Folder, const std::string& GameVersion)
 	{
 		const FParsedVersion Version = ParseVersion(GameVersion);
@@ -213,6 +347,27 @@ namespace GameOffsets
 		}
 		Header << "\t}\n\n";
 
+		const std::vector<FNativeResult> Natives = FindNatives(Base);
+
+		Header << "\tnamespace Natives\n\t{\n";
+		for (size_t i = 0; i < Natives.size();)
+		{
+			const std::string Owner = Natives[i].Owner;
+			Header << std::format("\t\tnamespace {}\n\t\t{{\n", Owner);
+
+			for (; i < Natives.size() && Natives[i].Owner == Owner; i++)
+			{
+				const FNativeResult& N = Natives[i];
+				Header << std::format("\t\t\tconstexpr uint64_t {} = {};{}\n", N.Function, Hex(N.Impl), N.Impl ? "" : " // impl not resolved");
+				Header << std::format("\t\t\tconstexpr uint64_t {}_Exec = {};\n", N.Function, Hex(N.Exec));
+				if (N.VtableIndex >= 0)
+					Header << std::format("\t\t\tconstexpr int32_t {}_VtIndex = 0x{:X};\n", N.Function, N.VtableIndex);
+			}
+
+			Header << "\t\t}\n";
+		}
+		Header << "\t}\n\n";
+
 		Header << "\tnamespace Members\n\t{\n";
 		Header << Struct("UObject", { { "Vft", Off::UObject::Vft }, { "Flags", Off::UObject::Flags }, { "Index", Off::UObject::Index }, { "Class", Off::UObject::Class }, { "Name", Off::UObject::Name }, { "Outer", Off::UObject::Outer } });
 		Header << Struct("UField", { { "Next", Off::UField::Next } });
@@ -265,7 +420,18 @@ namespace GameOffsets
 			std::cerr << std::format("  [{}] {:<30} 0x{:X}  {}\n", Result.Group, Result.Name, Result.Rva, Status);
 		}
 
+		Json << "  },\n  \"Natives\": {\n";
+		Text << "\nNatives (impl / exec / vtable index)\n";
+
+		for (size_t i = 0; i < Natives.size(); i++)
+		{
+			const FNativeResult& N = Natives[i];
+			Json << std::format("    \"{}::{}\": {{ \"impl\": \"0x{:X}\", \"exec\": \"0x{:X}\", \"vtIndex\": {} }}{}\n", N.Owner, N.Function, N.Impl, N.Exec, N.VtableIndex, i + 1 < Natives.size() ? "," : "");
+			Text << std::format("{:<60} impl 0x{:X}  exec 0x{:X}{}\n", N.Owner + "::" + N.Function, N.Impl, N.Exec, N.VtableIndex >= 0 ? std::format("  vt 0x{:X}", N.VtableIndex) : "");
+		}
+
 		Json << "  }\n}\n";
+		std::cerr << std::format("[Cyanide] {} gameserver natives resolved\n", Natives.size());
 
 		std::cerr << std::format("[Cyanide] {}/{} game offsets found\n", NumFound, Results.size());
 		std::cerr << std::format("[Cyanide] Generated {}\n", (SDKFolder / "Offsets.h").string());

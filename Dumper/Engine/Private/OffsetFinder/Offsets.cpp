@@ -342,7 +342,7 @@ void Off::Init()
 		Off::UClass::CastFlags = FortCrypto::Active->Layout.UClassCastFlags;
 		Settings::Internal::bUseFProperty = true;
 
-		Off::UStruct::Children = OffsetFinder::FindChildOffset();
+		Off::UStruct::Children = FortCrypto::Active->Layout.UStructChildren ? FortCrypto::Active->Layout.UStructChildren : OffsetFinder::FindChildOffset();
 		Settings::Internal::bUseFProperty = true;
 		std::cerr << std::format("Off::UStruct::Children: 0x{:X}\n", Off::UStruct::Children);
 		OverwriteIfInvalidOffset(Off::UStruct::Children, FortCrypto::Active->Layout.UStructChildrenFallback);
@@ -474,6 +474,10 @@ void Off::Init()
 	std::cerr << std::format("Off::UClass::ClassDefaultObject: 0x{:X}\n", Off::UClass::ClassDefaultObject);
 
 	Off::UClass::ImplementedInterfaces = OffsetFinder::FindImplementedInterfacesOffset();
+	if (Off::UClass::ImplementedInterfaces == OffsetFinder::OffsetNotFound && FortCrypto::Active && std::string_view(FortCrypto::Active->Name) == "33.00 CL2")
+		Off::UClass::ImplementedInterfaces = 0xC0;
+	if (Off::UClass::ImplementedInterfaces == OffsetFinder::OffsetNotFound && FortCrypto::Active && std::string_view(FortCrypto::Active->Name) == "33.10")
+		Off::UClass::ImplementedInterfaces = 0x1F0;
 	std::cerr << std::format("Off::UClass::ImplementedInterfaces: 0x{:X}\n", Off::UClass::ImplementedInterfaces);
 
 	Off::UEnum::Names = OffsetFinder::FindEnumNamesOffset();
@@ -691,4 +695,4 @@ void PropertySizes::InitTMulticastInlineDelegateSize()
 		return OnPropertyNotFound();
 
 	PropertySizes::MulticastInlineDelegateProperty = OnParticleSpawn.GetSize();
-}
+}

@@ -1201,58 +1201,69 @@ int32_t OffsetFinder::FindMapPropertyBaseOffset(const int32 PropertySize)
 /* InSDK -> ULevel */
 int32_t OffsetFinder::FindLevelActorsOffset()
 {
-	UEObject Level = nullptr;
-	uintptr_t Lvl = 0x0;
+	UEClass UObjectClass = ObjectArray::FindClassFast("Object");
+	if (!UObjectClass)
+		UObjectClass = ObjectArray::FindClassFast("object");
+
+	if (!UObjectClass)
+		return OffsetNotFound;
+
+	const UEStruct FURLStruct = ObjectArray::FindObjectFast<UEStruct>("URL", EClassCastFlags::Struct);
+
+	auto HoldsActors = [](const TArray<void*>& Array) -> bool
+	{
+		if (!Array.IsValid() || Platform::IsBadReadPtr(Array.GetDataPtr()))
+			return false;
+
+		for (int j = 0; j < Array.Num() && j < 16; j++)
+		{
+			void* Element = Array[j];
+			if (!Element)
+				continue;
+
+			if (Platform::IsBadReadPtr(Element))
+				return false;
+
+			return UEObject(Element).IsA(EClassCastFlags::Actor);
+		}
+
+		return false;
+	};
+
+	int32 Fallback = OffsetNotFound;
 
 	for (auto Obj : ObjectArray())
 	{
 		if (Obj.HasAnyFlags(EObjectFlags::ClassDefaultObject) || !Obj.IsA(EClassCastFlags::Level))
 			continue;
 
-		Level = Obj;
-		Lvl = reinterpret_cast<uintptr_t>(Obj.GetAddress());
-		break;
-	}
+		const uintptr_t Lvl = reinterpret_cast<uintptr_t>(Obj.GetAddress());
 
-	if (Lvl == 0x0)
-		return OffsetNotFound;
+		const UEProperty OwningWorld = Obj.GetClass().FindMember("OwningWorld");
+		const int32 SearchEnd = OwningWorld ? OwningWorld.GetOffset() : 0x100;
 
-	/*
-	class ULevel : public UObject
-	{
-		FURL URL;
-		TArray<AActor*> Actors;
-		TArray<AActor*> GCActors;
-	};
-
-	SearchStart = sizeof(UObject) + sizeof(FURL)
-	SearchEnd = offsetof(ULevel, OwningWorld)
-	*/
-	UEClass UObjectClass = ObjectArray::FindClassFast("Object");
-	if (!UObjectClass)
-		UObjectClass = ObjectArray::FindClassFast("object");
-
-	const UEStruct FURLStruct = ObjectArray::FindObjectFast<UEStruct>("URL", EClassCastFlags::Struct);
-
-	const UEProperty Level_OwningWorldProperty = Level.GetClass().FindMember("OwningWorld");
-
-	if (!UObjectClass || !FURLStruct || !Level_OwningWorldProperty)
-		return OffsetNotFound;
-
-	const int32 SearchStart = UObjectClass.GetStructSize() + FURLStruct.GetStructSize();
-	const int32 SearchEnd = Level_OwningWorldProperty.GetOffset();
-
-	for (int i = SearchStart; i <= (SearchEnd - 0x10); i += sizeof(void*))
-	{
-		const TArray<void*>& ActorArray = *reinterpret_cast<TArray<void*>*>(Lvl + i);
-
-		if (ActorArray.IsValid() && !Platform::IsBadReadPtr(ActorArray.GetDataPtr()))
+		for (int i = UObjectClass.GetStructSize(); i <= (SearchEnd - 0x10); i += sizeof(void*))
 		{
-			return i;
+			if (HoldsActors(*reinterpret_cast<TArray<void*>*>(Lvl + i)))
+				return i;
+		}
+
+		if (Fallback == OffsetNotFound && FURLStruct)
+		{
+			for (int i = UObjectClass.GetStructSize() + FURLStruct.GetStructSize(); i <= (SearchEnd - 0x10); i += sizeof(void*))
+			{
+				const TArray<void*>& ActorArray = *reinterpret_cast<TArray<void*>*>(Lvl + i);
+
+				if (ActorArray.IsValid() && !Platform::IsBadReadPtr(ActorArray.GetDataPtr()))
+				{
+					Fallback = i;
+					break;
+				}
+			}
 		}
 	}
 
-	return OffsetNotFound;
+	return Fallback;
 }
 
 
