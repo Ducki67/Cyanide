@@ -13,6 +13,18 @@ It is injected into the game as a DLL. It reads the game's reflection data and w
 
 It also works on the newer encrypted builds, where the object array, names and property fields are obfuscated. Each of those builds has a profile in `Dumper/Cyanide/Fortnite/Profiles.h`. Right now that's 33.00 (both CLs), 33.10, 34.30 and 34.40. Other builds go through the normal Dumper-7 finders.
 
+## Supported builds
+
+| Build | Status |
+|---|---|
+| 30.10 | Tested |
+| 33.00 | Tested |
+| 33.10 | Tested |
+| 34.30 | Tested |
+| 34.40 | Untested |
+
+Other builds use the regular Dumper-7 finders and may or may not work.
+
 ## Usage
 
 1. Start the game and get to the lobby. Dumping inside a match loads more items, so `Content/` gets more detail.
