@@ -2,7 +2,7 @@
 
 [![Stars](https://img.shields.io/github/stars/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide/stargazers)
 [![Forks](https://img.shields.io/github/forks/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide/network/members)
-[![Release](https://img.shields.io/github/v/release/Ducki67/Cyanide?style=flat&display_name=tag)](https://github.com/Ducki67/Cyanide/releases)
+[![Release](https://img.shields.io/github/v/release/Ducki67/Cyanide?style=flat&display_name=tag&include_prereleases)](https://github.com/Ducki67/Cyanide/releases)
 [![Downloads](https://img.shields.io/github/downloads/Ducki67/Cyanide/total?style=flat)](https://github.com/Ducki67/Cyanide/releases)
 [![C++](https://img.shields.io/github/languages/top/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide)
 [![Languages](https://img.shields.io/github/languages/count/Ducki67/Cyanide?style=flat)](https://github.com/Ducki67/Cyanide)
