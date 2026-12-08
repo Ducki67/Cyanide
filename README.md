@@ -11,13 +11,14 @@
 SDK Dumper/Generator for FortniteGame (UE4, UE5). This is a fork of the original [Dumper-7](https://github.com/Encryqed/Dumper-7).
 It is injected into the game as a DLL. It reads the game's reflection data and writes a C++ SDK, mappings, offsets and a dump of the game's content.
 
-It also works on the newer encrypted builds, where the object array, names and property fields are obfuscated. Each of those builds has a profile in `Dumper/Cyanide/Fortnite/Profiles.h`. Right now that's 33.00 (both CLs), 33.10, 34.30 and 34.40. Other builds go through the normal Dumper-7 finders.
+It also works on the newer encrypted builds, where the object array, names and property fields are obfuscated. Each of those builds has a profile in `Dumper/Cyanide/Fortnite/Profiles.h`. Right now that's 33.00 (both CLs), 33.10, 34.30 and 34.40. Other builds go through the normal Dumper-7 finders. If their names are XOR-encrypted (30.30 for example), the key is recovered from known names at runtime.
 
 ## Supported builds
 
 | Build | Status |
 |---|---|
 | 30.10 | Tested |
+| 30.30 | Tested |
 | 33.00 | Tested |
 | 33.10 | Tested |
 | 34.30 | Tested |
