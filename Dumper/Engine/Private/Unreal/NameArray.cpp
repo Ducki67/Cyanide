@@ -213,6 +213,25 @@ namespace
 			}
 		}
 
+		{
+			const uint8 Accel = static_cast<uint8>((OutKey[KnownLength - 0x1] - OutKey[KnownLength - 0x2]) - (OutKey[KnownLength - 0x2] - OutKey[KnownLength - 0x3]));
+
+			int32 Run = 0x0;
+
+			for (int32 i = KnownLength - 0x1; i >= 0x2 && static_cast<uint8>((OutKey[i] - OutKey[i - 0x1]) - (OutKey[i - 0x1] - OutKey[i - 0x2])) == Accel; i--)
+				Run++;
+
+			if (Accel != 0x0 && Run >= 0x10)
+			{
+				std::cerr << std::format("NameArray: key step grows by 0x{:02X} per byte, confirmed over the last 0x{:X} known bytes.", Accel, Run) << std::endl;
+
+				for (int32 i = KnownLength; i < KeySize; i++)
+					OutKey[i] = static_cast<uint8>(OutKey[i - 0x1] + (OutKey[i - 0x1] - OutKey[i - 0x2]) + Accel);
+
+				return true;
+			}
+		}
+
 		for (const int32 Period : { 0x4, 0x8, 0x10, 0x20 })
 		{
 			if (Period >= KnownLength)
@@ -345,7 +364,7 @@ void FNameEntry::Init(const uint8_t* FirstChunkPtr, int64 NameEntryStringOffset)
 			std::wstring Decoded(NameLen, wchar_t(0));
 
 			for (int32 i = 0x0; i < NameLen; i++)
-				Decoded[i] = static_cast<wchar_t>(static_cast<uint8>(Chars[i]) ^ NameDecryptionKey[i & 0xFF]);
+				Decoded[i] = static_cast<wchar_t>(static_cast<uint8>(Chars[i]) ^ NameDecryptionKey[i & 0x3FF]);
 
 			return Decoded;
 		};
@@ -596,7 +615,7 @@ bool NameArray::InitializeNamePool(uint8_t* NamePool)
 				std::string Decoded(SampleLen, char(0));
 
 				for (int32 j = 0x0; j < SampleLen; j++)
-					Decoded[j] = static_cast<char>(SampleChars[j] ^ FNameEntry::NameDecryptionKey[j & 0xFF]);
+					Decoded[j] = static_cast<char>(SampleChars[j] ^ FNameEntry::NameDecryptionKey[j & 0x3FF]);
 
 				std::cerr << Decoded << "  ";
 

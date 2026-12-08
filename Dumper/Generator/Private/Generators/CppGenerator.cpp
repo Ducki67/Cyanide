@@ -5087,7 +5087,7 @@ R"({
 	std::string Decoded(Name.AnsiName, Header.Len);
 
 	for (int32 i = 0; i < Header.Len; i++)
-		Decoded[i] = static_cast<char>(static_cast<uint8>(Decoded[i]) ^ NameKey[i & 0xFF]);
+		Decoded[i] = static_cast<char>(static_cast<uint8>(Decoded[i]) ^ NameKey[i & 0x3FF]);
 
 	return Decoded;
 })" :
@@ -5112,12 +5112,12 @@ R"({
 				bIsProgression = static_cast<uint8>(Key[i] - Key[i - 0x1]) == static_cast<uint8>(Key[0x1] - Key[0x0]);
 
 			std::string KeyBytes;
-			for (int32 i = 0x0; i < 0x100; i++)
+			for (int32 i = 0x0; i < 0x400; i++)
 				KeyBytes += std::format("{}0x{:02X}", (i == 0x0 ? "" : (i % 0x10 == 0x0 ? ",\n\t\t" : ", ")), Key[i]);
 
 			FNameEntry.Properties.push_back(PredefinedMember{
 				.Comment = "NOT AUTO-GENERATED PROPERTY",
-				.Type = "inline uint8", .Name = "NameKey[0x100]", .Offset = 0x0, .Size = 0x100, .ArrayDim = 0x1, .Alignment = 0x1,
+				.Type = "inline uint8", .Name = "NameKey[0x400]", .Offset = 0x0, .Size = 0x400, .ArrayDim = 0x1, .Alignment = 0x1,
 				.bIsStatic = true, .bIsZeroSizeMember = false, .bIsBitField = false, .BitIndex = 0xFF, .DefaultValue = "{\n\t\t" + KeyBytes + "\n\t}"
 			});
 
@@ -5131,7 +5131,7 @@ R"({
 	const uint8 Start = static_cast<uint8>(None->Name.AnsiName[0]) ^ 'N';
 	const uint8 Step = static_cast<uint8>((static_cast<uint8>(None->Name.AnsiName[1]) ^ 'o') - Start);
 
-	for (int32 i = 0; i < 0x100; i++)
+	for (int32 i = 0; i < 0x400; i++)
 		NameKey[i] = static_cast<uint8>(Start + i * Step);
 })" :
 R"({

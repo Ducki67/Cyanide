@@ -15,7 +15,7 @@ private:
 
 	/* Some builds store FNameEntry strings XOR-ed with a key indexed by the position of the character inside the name. */
 	static inline bool bUseNameDecryption = false;
-	static inline uint8 NameDecryptionKey[0x100] = {};
+	static inline uint8 NameDecryptionKey[0x400] = {};
 
 	static inline std::wstring(*GetStr)(uint8* NameEntry) = nullptr;
 
