@@ -1,6 +1,7 @@
 
 #include <format>
 #include <vector>
+#include <array>
 
 #include "Unreal/ObjectArray.h"
 #include "Unreal/NameArray.h"
@@ -51,6 +52,16 @@ namespace
 		"FortControllerComponent_AugmentDynamicRollPlayerComponent",
 	};
 
+	inline uint8 NameKeyFrom(uint8 Cipher, uint8 Plain, bool bSubtractive)
+	{
+		return bSubtractive ? static_cast<uint8>(Cipher + Plain) : static_cast<uint8>(Cipher ^ Plain);
+	}
+
+	inline uint8 NameDecode(uint8 Cipher, uint8 Key, bool bSubtractive)
+	{
+		return bSubtractive ? static_cast<uint8>(Key - Cipher) : static_cast<uint8>(Cipher ^ Key);
+	}
+
 	/* Walks the entries of a block assuming 'Len = Header >> Shift' and returns the shift for which the walk stays consistent. */
 	int32 DeriveLengthShiftCount(const uint8_t* Block, int32 ScanLimit, int32 StringOffset)
 	{
@@ -92,7 +103,7 @@ namespace
 	* identically and the wrong one gets picked. Known plaintext has no such ambiguity, so the key is grown from
 	* "None" outwards, each newly decoded name unlocking the positions past the previous longest one.
 	*/
-	bool DeriveNameDecryptionKey(uint8_t* const* Blocks, int32 NumBlocksToScan, int32 ScanLimit, int32 StringOffset, int32 LengthShift, uint8* OutKey, int32 KeySize, int32& OutKnownLength)
+	bool DeriveNameDecryptionKey(uint8_t* const* Blocks, int32 NumBlocksToScan, int32 ScanLimit, int32 StringOffset, int32 LengthShift, uint8* OutKey, int32 KeySize, int32& OutKnownLength, bool bSubtractive)
 	{
 		constexpr int32 MaxEntriesToScan = 0x4000;
 
@@ -103,7 +114,7 @@ namespace
 
 		/* Name index 0 is "None" in every build. */
 		for (int32 i = 0x0; i < 0x4; i++)
-			OutKey[i] = FirstChars[i] ^ static_cast<uint8>("None"[i]);
+			OutKey[i] = NameKeyFrom(FirstChars[i], static_cast<uint8>("None"[i]), bSubtractive);
 
 		int32 KnownLength = 0x4;
 
@@ -149,7 +160,7 @@ namespace
 
 					for (int32 i = 0x0; i < KnownLength; i++)
 					{
-						if ((Chars[i] ^ OutKey[i]) != static_cast<uint8>(Candidate[i]))
+						if (NameDecode(Chars[i], OutKey[i], bSubtractive) != static_cast<uint8>(Candidate[i]))
 						{
 							bPrefixMatches = false;
 							break;
@@ -168,7 +179,7 @@ namespace
 					continue;
 
 				for (int32 i = KnownLength; i < Len; i++)
-					OutKey[i] = Chars[i] ^ static_cast<uint8>(Match[i]);
+					OutKey[i] = NameKeyFrom(Chars[i], static_cast<uint8>(Match[i]), bSubtractive);
 
 				KnownLength = Len;
 				bMadeProgress = true;
@@ -253,8 +264,85 @@ namespace
 			return true;
 		}
 
+		std::vector<std::array<uint32, 0x100>> Histogram(KeySize, std::array<uint32, 0x100>{});
+
+		for (int32 BlockIdx = 0x0; BlockIdx < NumBlocksToScan; BlockIdx++)
+		{
+			uint8_t* const Block = Blocks[BlockIdx];
+
+			if (!Block || Platform::IsBadReadPtr(Block))
+				continue;
+
+			int32 Offset = 0x0;
+
+			while ((Offset + StringOffset + 0x2) < ScanLimit)
+			{
+				const uint16 Header = *reinterpret_cast<const uint16*>(Block + Offset);
+				const int32 Len = Header >> LengthShift;
+
+				if (Len <= 0x0 || Len > 0x400)
+					break;
+
+				const uint8* const Chars = Block + Offset + StringOffset;
+
+				Offset = (Offset + StringOffset + Len + 0x1) & ~0x1;
+
+				if (Header & 0x1)
+					continue;
+
+				for (int32 i = KnownLength; i < Len && i < KeySize; i++)
+					Histogram[i][Chars[i]]++;
+			}
+		}
+
+		auto CharScore = [](uint8 C) -> int32
+		{
+			if (C >= 'a' && C <= 'z') return 0x4;
+			if (C >= 'A' && C <= 'Z') return 0x2;
+			if ((C >= '0' && C <= '9') || C == '_') return 0x1;
+			return -0x8;
+		};
+
+		int32 NumFromStatistics = 0x0;
+
 		for (int32 i = KnownLength; i < KeySize; i++)
-			OutKey[i] = OutKey[KnownLength - 0x1];
+		{
+			uint32 NumSamples = 0x0;
+
+			for (const uint32 Count : Histogram[i])
+				NumSamples += Count;
+
+			if (NumSamples < 0x8)
+			{
+				OutKey[i] = OutKey[i - 0x1];
+				continue;
+			}
+
+			int64 BestScore = INT64_MIN;
+			uint8 BestKey = 0x0;
+
+			for (int32 Key = 0x0; Key < 0x100; Key++)
+			{
+				int64 Score = 0x0;
+
+				for (int32 C = 0x0; C < 0x100; C++)
+				{
+					if (Histogram[i][C])
+						Score += static_cast<int64>(Histogram[i][C]) * CharScore(NameDecode(static_cast<uint8>(C), static_cast<uint8>(Key), bSubtractive));
+				}
+
+				if (Score > BestScore)
+				{
+					BestScore = Score;
+					BestKey = static_cast<uint8>(Key);
+				}
+			}
+
+			OutKey[i] = BestKey;
+			NumFromStatistics++;
+		}
+
+		std::cerr << std::format("NameArray: key has no visible structure, recovered 0x{:X} more bytes from character statistics.", NumFromStatistics) << std::endl;
 
 		return true;
 	}
@@ -364,7 +452,7 @@ void FNameEntry::Init(const uint8_t* FirstChunkPtr, int64 NameEntryStringOffset)
 			std::wstring Decoded(NameLen, wchar_t(0));
 
 			for (int32 i = 0x0; i < NameLen; i++)
-				Decoded[i] = static_cast<wchar_t>(static_cast<uint8>(Chars[i]) ^ NameDecryptionKey[i & 0x3FF]);
+				Decoded[i] = static_cast<wchar_t>(NameDecode(static_cast<uint8>(Chars[i]), NameDecryptionKey[i & 0x3FF], bNameKeySubtractive));
 
 			return Decoded;
 		};
@@ -582,15 +670,25 @@ bool NameArray::InitializeNamePool(uint8_t* NamePool)
 
 		int32 RecoveredKeyLength = 0x0;
 
-		if (DerivedShift > 0x0 && DeriveNameDecryptionKey(ChunkPtr, NumBlocks < 0x40 ? NumBlocks + 0x1 : 0x40, 0x20000, 0x2, DerivedShift, FNameEntry::NameDecryptionKey, sizeof(FNameEntry::NameDecryptionKey), RecoveredKeyLength))
+		bool bSubtractive = false;
+		bool bKeyFound = DerivedShift > 0x0 && DeriveNameDecryptionKey(ChunkPtr, NumBlocks < 0x40 ? NumBlocks + 0x1 : 0x40, 0x20000, 0x2, DerivedShift, FNameEntry::NameDecryptionKey, sizeof(FNameEntry::NameDecryptionKey), RecoveredKeyLength, false);
+
+		if (!bKeyFound && DerivedShift > 0x0)
+		{
+			bSubtractive = true;
+			bKeyFound = DeriveNameDecryptionKey(ChunkPtr, NumBlocks < 0x40 ? NumBlocks + 0x1 : 0x40, 0x20000, 0x2, DerivedShift, FNameEntry::NameDecryptionKey, sizeof(FNameEntry::NameDecryptionKey), RecoveredKeyLength, true);
+		}
+
+		if (bKeyFound)
 		{
 			FNameEntry::bUseNameDecryption = true;
+			FNameEntry::bNameKeySubtractive = bSubtractive;
 			FNameEntry::FNameEntryLengthShiftCount = DerivedShift;
 
 			FNameEntryHeaderSize = 0x2;
 			bFoundCoreUObjectString = true;
 
-			std::cerr << std::format("NameArray: FName entries are encrypted. Recovered the positional XOR key (length-shift 0x{:X}, known-plaintext depth 0x{:X}).", DerivedShift, RecoveredKeyLength) << std::endl;
+			std::cerr << std::format("NameArray: FName entries are encrypted. Recovered the positional {} key (length-shift 0x{:X}, known-plaintext depth 0x{:X}).", bSubtractive ? "subtractive" : "XOR", DerivedShift, RecoveredKeyLength) << std::endl;
 			std::cerr << "Key[0x00..0x3F]: ";
 
 			for (int i = 0x0; i < 0x40; i++)
@@ -615,7 +713,7 @@ bool NameArray::InitializeNamePool(uint8_t* NamePool)
 				std::string Decoded(SampleLen, char(0));
 
 				for (int32 j = 0x0; j < SampleLen; j++)
-					Decoded[j] = static_cast<char>(SampleChars[j] ^ FNameEntry::NameDecryptionKey[j & 0x3FF]);
+					Decoded[j] = static_cast<char>(NameDecode(SampleChars[j], FNameEntry::NameDecryptionKey[j & 0x3FF], FNameEntry::bNameKeySubtractive));
 
 				std::cerr << Decoded << "  ";
 

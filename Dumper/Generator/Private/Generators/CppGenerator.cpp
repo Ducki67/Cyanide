@@ -5087,7 +5087,7 @@ R"({
 	std::string Decoded(Name.AnsiName, Header.Len);
 
 	for (int32 i = 0; i < Header.Len; i++)
-		Decoded[i] = static_cast<char>(static_cast<uint8>(Decoded[i]) ^ NameKey[i & 0x3FF]);
+		Decoded[i] = static_cast<char>()" + std::string(::FNameEntry::IsNameKeySubtractive() ? "static_cast<uint8>(NameKey[i & 0x3FF] - static_cast<uint8>(Decoded[i]))" : "static_cast<uint8>(Decoded[i]) ^ NameKey[i & 0x3FF]") + R"();
 
 	return Decoded;
 })" :
@@ -5123,7 +5123,7 @@ R"({
 
 			FNameEntry.Functions.push_back(PredefinedFunction{
 				.CustomComment = "Entry strings are XOR-ed with a positional key. When the key is an arithmetic progression it is re-derived from the plaintext \"None\" entry, so a per-launch key still decodes.",
-				.ReturnType = "void", .NameWithParams = "RefreshNameKey(const FNameEntry* None)", .Body = bIsProgression ?
+				.ReturnType = "void", .NameWithParams = "RefreshNameKey(const FNameEntry* None)", .Body = (bIsProgression && !::FNameEntry::IsNameKeySubtractive()) ?
 R"({
 	if (!None || None->Header.Len != 4 || None->IsWide())
 		return;
