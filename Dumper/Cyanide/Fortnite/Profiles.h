@@ -294,7 +294,7 @@ namespace FortCrypto
 				.UFieldNext = 0x28,
 				.UStructChildrenFallback = 0x88, .UStructSuperFallback = 0x40, .UStructChildProperties = 0x80, .UStructMinAlignment = 0x64, .UStructSize = 0x60,
 				.FFieldClass = 0x08, .FFieldNext = 0x18, .FFieldOwner = 0x10, .FFieldFlags = 0x28, .FFieldName = 0x20,
-				.FFieldClassId = 0x10, .FFieldClassSuper = 0x20, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x30, .FFieldClassName = 0x00,
+				.FFieldClassId = 0x10, .FFieldClassSuper = 0x20, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x30, .FFieldClassName = 0x38,
 				.PropertyArrayDim = 0x28, .PropertyElementSize = 0x2C, .PropertyOffset = 0x64, .PropertyFlags = 0x48, .PropertySize = 0x68,
 				.BoolFieldMask = 0x6B, .BoolByteOffset = 0x6A,
 				.UStructChildren = 0x88,
