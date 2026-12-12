@@ -10,6 +10,7 @@
 #include "Cyanide/Offsets/GameOffsets.h"
 #include "Cyanide/Offsets/KnownBuilds.h"
 #include "Unreal/ObjectArray.h"
+#include "OffsetFinder/Offsets.h"
 #include "Cyanide/Logging/Log.h"
 
 #define CYANIDE_LOG(...) Log::Printf(__VA_ARGS__)
@@ -2270,6 +2271,15 @@ uint64 FindReset()
         std::vector<FResult> Results;
 
         const bool bCoreOk = GuardedCore();
+
+        if (!Offsets::AppendString && Off::InSDK::Name::bIsUsingAppendStringOverToString && Off::InSDK::Name::AppendNameToString > 0)
+            Offsets::AppendString = Base + Off::InSDK::Name::AppendNameToString;
+
+        if (!Offsets::ProcessEvent && Off::InSDK::ProcessEvent::PEOffset > 0)
+            Offsets::ProcessEvent = Base + Off::InSDK::ProcessEvent::PEOffset;
+
+        if (!Offsets::GObjectsChunked && !Offsets::GObjectsUnchunked && Off::InSDK::ObjArray::GObjects > 0)
+            Offsets::GObjectsChunked = Base + Off::InSDK::ObjArray::GObjects;
 
         const FCoreEntry Core[] =
         {
