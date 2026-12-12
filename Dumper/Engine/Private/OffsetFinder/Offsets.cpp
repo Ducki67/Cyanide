@@ -13,6 +13,24 @@
 #include "Architecture.h"
 
 
+static void ReadFieldClassName(UEFFieldClass Cls, std::string* Out)
+{
+	*Out = Cls.GetName();
+}
+
+static bool TryFieldClassName(UEFFieldClass Cls, std::string* Out)
+{
+	__try
+	{
+		ReadFieldClassName(Cls, Out);
+		return true;
+	}
+	__except (EXCEPTION_EXECUTE_HANDLER)
+	{
+		return false;
+	}
+}
+
 void Off::InSDK::ProcessEvent::InitPE_Windows()
 {
 #ifdef PLATFORM_WINDOWS
@@ -510,6 +528,31 @@ void Off::Init()
 		Off::InSDK::Properties::PropertySize = FortCrypto::Active->Layout.PropertySize;
 
 		std::cerr << std::format("FortCrypto {}: Property ArrayDim 0x{:X} ElementSize 0x{:X} Offset 0x{:X} Flags 0x{:X} Size 0x{:X}\n\n", FortCrypto::Active->Name, Off::Property::ArrayDim, Off::Property::ElementSize, Off::Property::Offset_Internal, Off::Property::PropertyFlags, Off::InSDK::Properties::PropertySize);
+
+		if (UEProperty GuidA = ObjectArray::FindStructFast("Guid").FindMember("A"))
+		{
+			const UEFFieldClass Cls = GuidA.GetClass().second;
+			const int32 Original = Off::FFieldClass::Name;
+			std::string Name;
+
+			if (!TryFieldClassName(Cls, &Name) || !Name.ends_with("Property"))
+			{
+				Off::FFieldClass::Name = Original;
+
+				for (int32 Candidate = 0; Candidate <= 0x48; Candidate += 4)
+				{
+					Off::FFieldClass::Name = Candidate;
+
+					if (TryFieldClassName(Cls, &Name) && Name.ends_with("Property"))
+					{
+						std::cerr << std::format("FortCrypto {}: FFieldClass::Name 0x{:X} -> 0x{:X} ({})\n\n", FortCrypto::Active->Name, Original, Candidate, Name);
+						break;
+					}
+
+					Off::FFieldClass::Name = Original;
+				}
+			}
+		}
 	}
 	else
 	{
