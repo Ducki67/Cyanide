@@ -478,6 +478,8 @@ void Off::Init()
 		Off::UClass::ImplementedInterfaces = 0xC0;
 	if (Off::UClass::ImplementedInterfaces == OffsetFinder::OffsetNotFound && FortCrypto::Active && std::string_view(FortCrypto::Active->Name) == "33.10")
 		Off::UClass::ImplementedInterfaces = 0x1F0;
+	if (Off::UClass::ImplementedInterfaces == OffsetFinder::OffsetNotFound && FortCrypto::Active && std::string_view(FortCrypto::Active->Name) == "33.20")
+		Off::UClass::ImplementedInterfaces = 0x100;
 	std::cerr << std::format("Off::UClass::ImplementedInterfaces: 0x{:X}\n", Off::UClass::ImplementedInterfaces);
 
 	Off::UEnum::Names = OffsetFinder::FindEnumNamesOffset();
