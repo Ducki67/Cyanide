@@ -26,7 +26,7 @@ It also works on the newer encrypted builds, where the object array, names and p
 | 33.11 | Tested |
 | 33.20 | Tested |
 | 34.10 | Untested |
-| 34.20 | Untested |
+| 34.20 | Tested |
 | 34.30 | Tested |
 | 34.40 | Untested |
 
