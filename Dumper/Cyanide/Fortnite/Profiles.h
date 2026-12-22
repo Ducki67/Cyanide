@@ -344,5 +344,77 @@ namespace FortCrypto
 				.UStructChildren = 0x90,
 			},
 		},
+		{
+			.Name = "34.10",
+			.BuildString = "++Fortnite+Release-34.10-CL-40567068",
+
+			.GObjects = 0x171229C0,
+			.AppendString = 0x211B66C,
+			.ElementsPerChunk = 0x10000,
+			.FUObjectItemSize = 0x18,
+			.FUObjectItemObject = 0x0,
+			.NumElementsOffset = 0x18,
+
+			.ObjectIndex = Ops(Xor(0x76AFEBC1)),
+			.NumElements = Ops(Xor(0x70F18ED1)),
+			.StructSize = Ops(Xor(0xFCE24CC1)),
+			.PropertyOffset = Ops(Xor(0x580CBE91)),
+			.ElementSize = Ops(Xor(0xFC9E0E21)),
+
+			.Chunks = Ops(Ror(32), Xor(0x7D1FB8514BAED405)),
+			.ItemObject = Ops(Ror(32), Xor(0xF0394C21782778C5)),
+			.FieldPtr = Ops(Sub(1), Ror(32), Xor(0x64488E3193FCF485), Add(1)),
+			.FieldClass = Ops(Ror(32), Xor(0x648CCCD12BCFA205)),
+			.PropertyFlags = Ops(Ror(32), Xor(0x08C437A19806AAC5)),
+			.CastFlags = Ops(Ror(32), Xor(0x8C4A38D129B4F205)),
+
+			.Layout =
+			{
+				.UObjectFlags = 0x8, .UObjectName = 0xC, .UObjectOuter = 0x20, .UObjectIndex = 0x18, .UObjectClass = 0x10,
+				.UClassCastFlags = 0xC8,
+				.UFieldNext = 0x28,
+				.UStructChildrenFallback = 0x70, .UStructSuperFallback = 0x40, .UStructChildProperties = 0x88, .UStructMinAlignment = 0x60, .UStructSize = 0x64,
+				.FFieldClass = 0x08, .FFieldNext = 0x10, .FFieldOwner = 0x18, .FFieldFlags = 0x24, .FFieldName = 0x20,
+				.FFieldClassId = 0x08, .FFieldClassSuper = 0x10, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x30, .FFieldClassName = 0x38,
+				.PropertyArrayDim = 0x2C, .PropertyElementSize = 0x60, .PropertyOffset = 0x64, .PropertyFlags = 0x40, .PropertySize = 0x68,
+				.BoolFieldMask = 0x6B, .BoolByteOffset = 0x6A,
+			},
+		},
+		{
+			.Name = "34.20",
+			.BuildString = "++Fortnite+Release-34.20-CL-40965447",
+
+			.GObjects = 0x176F1DC8,
+			.AppendString = 0x2845D1C,
+			.ElementsPerChunk = 0x10000,
+			.FUObjectItemSize = 0x20,
+			.FUObjectItemObject = 0x10,
+			.NumElementsOffset = 0xC,
+
+			.ObjectIndex = Ops(Ror(3), Add(0x2D03BA52)),
+			.NumElements = Ops(Ror(3), Add(0xD158DC36)),
+			.StructSize = Ops(Ror(3), Sub(0x8E8AD87C)),
+			.PropertyOffset = Ops(Ror(3), Sub(0x191EC90E)),
+			.ElementSize = Ops(Ror(3), Add(0xE2C511F8)),
+
+			.Chunks = Ops(Ror(24), Sub(0x57B6F24E)),
+			.ItemObject = Ops(Ror(17), Sub(0x59CEC914)),
+			.FieldPtr = Ops(Sub(1), Ror(62), Sub(0xA61D3411)),
+			.FieldClass = Ops(Ror(14), Sub(0x53BE81B2)),
+			.PropertyFlags = Ops(Ror(10), Sub(0x61C0311A)),
+			.CastFlags = Ops(Ror(53), Sub(0xEDED360C)),
+
+			.Layout =
+			{
+				.UObjectFlags = 0x18, .UObjectName = 0xC, .UObjectOuter = 0x20, .UObjectIndex = 0x8, .UObjectClass = 0x10,
+				.UClassCastFlags = 0x108,
+				.UFieldNext = 0x28,
+				.UStructChildrenFallback = 0x60, .UStructSuperFallback = 0x40, .UStructChildProperties = 0x48, .UStructMinAlignment = 0x58, .UStructSize = 0x5C,
+				.FFieldClass = 0x18, .FFieldNext = 0x10, .FFieldOwner = 0x08, .FFieldFlags = 0x20, .FFieldName = 0x24,
+				.FFieldClassId = 0x28, .FFieldClassSuper = 0x10, .FFieldClassFlags = 0x18, .FFieldClassCastFlags = 0x08, .FFieldClassName = 0x38,
+				.PropertyArrayDim = 0x60, .PropertyElementSize = 0x28, .PropertyOffset = 0x3C, .PropertyFlags = 0x40, .PropertySize = 0x68,
+				.BoolFieldMask = 0x6A, .BoolByteOffset = 0x68,
+			},
+		},
 	};
 }
